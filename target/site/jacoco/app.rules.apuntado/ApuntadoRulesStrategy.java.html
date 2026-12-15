@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ApuntadoRulesStrategy.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.rules.apuntado</a> &gt; <span class="el_source">ApuntadoRulesStrategy.java</span></div><h1>ApuntadoRulesStrategy.java</h1><pre class="source lang-java linenums">package app.rules.apuntado;
+
+import app.core.Card;
+import app.core.GameConfig;
+import app.core.GameMode;
+import app.rules.engine.CloseEvaluation;
+import app.rules.engine.HandPartition;
+import app.rules.engine.HandPartitioner;
+import app.rules.engine.IGameRulesStrategy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Estrategia de reglas para la modalidad Apuntado a 101:
+ * únicamente permite cierre 3-3-3 (3 ternas de 3 cartas) + 1 carta sobrante estrictamente menor
+ * al límite configurado en {@link GameConfig#getApuntadoCloseLimit()} (por defecto &lt; 5 pts),
+ * sumando el valor de esa sobrante al puntaje de quien declara el cierre.
+ * Totalmente independiente de app.rules.classic (RG-02) y con CC &lt;= 10 (RG-04).
+ */
+public final class ApuntadoRulesStrategy implements IGameRulesStrategy {
+
+    public static final String CLOSE_TYPE = &quot;APUNTADO&quot;;
+    public static final int MAX_LEFTOVER_EXCLUSIVE = GameConfig.DEFAULT_APUNTADO_CLOSE_LIMIT;
+
+<span class="fc" id="L28">    private static final List&lt;Integer&gt; THREE_TERNAS_PATTERN = List.of(3, 3, 3);</span>
+
+    private final HandPartitioner partitioner;
+
+    public ApuntadoRulesStrategy() {
+<span class="fc" id="L33">        this(new HandPartitioner());</span>
+<span class="fc" id="L34">    }</span>
+
+<span class="fc" id="L36">    public ApuntadoRulesStrategy(HandPartitioner partitioner) {</span>
+<span class="fc" id="L37">        this.partitioner = Objects.requireNonNull(partitioner, &quot;El particionador no puede ser nulo&quot;);</span>
+<span class="fc" id="L38">    }</span>
+
+    public String name() {
+<span class="nc" id="L41">        return &quot;apuntado&quot;;</span>
+    }
+
+    @Override
+    public GameMode getMode() {
+<span class="fc" id="L46">        return GameMode.APUNTADO;</span>
+    }
+
+    @Override
+    public CloseEvaluation evaluateClose(List&lt;Card&gt; hand, GameConfig config) {
+<span class="fc" id="L51">        Objects.requireNonNull(hand, &quot;La mano no puede ser nula&quot;);</span>
+<span class="fc" id="L52">        Objects.requireNonNull(config, &quot;La configuración no puede ser nula&quot;);</span>
+
+<span class="pc bpc" id="L54" title="1 of 2 branches missed.">        if (hand.size() != GameConfig.HAND_SIZE) {</span>
+<span class="nc" id="L55">            return CloseEvaluation.invalid(partitioner.findBestPartition(hand, config));</span>
+        }
+
+<span class="fc" id="L58">        Optional&lt;HandPartition&gt; apuntadoClose = findThreeMeldsWithLowDeadwood(hand, config);</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        if (apuntadoClose.isPresent()) {</span>
+<span class="fc" id="L60">            HandPartition partition = apuntadoClose.get();</span>
+<span class="fc" id="L61">            return CloseEvaluation.valid(CLOSE_TYPE, partition.deadwoodPoints(), partition);</span>
+        }
+
+<span class="fc" id="L64">        return CloseEvaluation.invalid(partitioner.findBestPartition(hand, config));</span>
+    }
+
+    @Override
+    public HandPartition evaluateHand(List&lt;Card&gt; hand, GameConfig config) {
+<span class="fc" id="L69">        return partitioner.findBestPartition(hand, config);</span>
+    }
+
+    private Optional&lt;HandPartition&gt; findThreeMeldsWithLowDeadwood(List&lt;Card&gt; hand, GameConfig config) {
+<span class="fc" id="L73">        int maxExclusive = config.getApuntadoCloseLimit();</span>
+<span class="fc" id="L74">        HandPartition best = null;</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        for (int i = 0; i &lt; hand.size(); i++) {</span>
+<span class="fc" id="L76">            Card candidateLeftover = hand.get(i);</span>
+<span class="fc" id="L77">            int points = config.getCardValuePolicy().valueOf(candidateLeftover);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            if (!isBetterCandidate(points, maxExclusive, best)) {</span>
+<span class="fc" id="L79">                continue;</span>
+            }
+<span class="fc" id="L81">            List&lt;Card&gt; nineCards = removeCardAt(hand, i);</span>
+<span class="fc" id="L82">            Optional&lt;HandPartition&gt; match = partitioner.findExactPartition(</span>
+<span class="fc" id="L83">                    nineCards, THREE_TERNAS_PATTERN, config.getCyclePolicy());</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            if (match.isPresent()) {</span>
+<span class="fc" id="L85">                best = new HandPartition(match.get().melds(), List.of(candidateLeftover), points);</span>
+            }
+        }
+<span class="fc" id="L88">        return Optional.ofNullable(best);</span>
+    }
+
+    private boolean isBetterCandidate(int points, int maxExclusive, HandPartition currentBest) {
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (points &gt;= maxExclusive) {</span>
+<span class="fc" id="L93">            return false;</span>
+        }
+<span class="pc bpc" id="L95" title="1 of 4 branches missed.">        return currentBest == null || points &lt; currentBest.deadwoodPoints();</span>
+    }
+
+    private List&lt;Card&gt; removeCardAt(List&lt;Card&gt; hand, int excludedIndex) {
+<span class="fc" id="L99">        List&lt;Card&gt; result = new ArrayList&lt;&gt;(hand.size() - 1);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        for (int i = 0; i &lt; hand.size(); i++) {</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            if (i != excludedIndex) {</span>
+<span class="fc" id="L102">                result.add(hand.get(i));</span>
+            }
+        }
+<span class="fc" id="L105">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

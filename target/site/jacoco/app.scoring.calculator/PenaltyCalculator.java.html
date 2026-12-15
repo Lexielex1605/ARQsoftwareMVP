@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PenaltyCalculator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.scoring.calculator</a> &gt; <span class="el_source">PenaltyCalculator.java</span></div><h1>PenaltyCalculator.java</h1><pre class="source lang-java linenums">package app.scoring.calculator;
+
+import app.core.Card;
+import app.core.CardValuePolicy;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Calcula los puntos de penalización de cartas sobrantes aplicando CardValuePolicy.
+ * Respeta RG-04 (CC &lt;= 10) y RG-03 (solo depende de app.core).
+ */
+<span class="fc" id="L13">public final class PenaltyCalculator {</span>
+
+    public int calculateDeadwoodPenalty(List&lt;Card&gt; deadwoodCards, CardValuePolicy policy) {
+<span class="fc" id="L16">        Objects.requireNonNull(deadwoodCards, &quot;La lista de cartas sobrantes no puede ser nula&quot;);</span>
+<span class="fc" id="L17">        Objects.requireNonNull(policy, &quot;La política de valor de cartas no puede ser nula&quot;);</span>
+
+<span class="fc" id="L19">        int total = 0;</span>
+<span class="fc bfc" id="L20" title="All 2 branches covered.">        for (Card card : deadwoodCards) {</span>
+<span class="fc" id="L21">            total += calculateCardPenalty(card, policy);</span>
+<span class="fc" id="L22">        }</span>
+<span class="fc" id="L23">        return total;</span>
+    }
+
+    public int calculateCardPenalty(Card card, CardValuePolicy policy) {
+<span class="fc" id="L27">        Objects.requireNonNull(card, &quot;La carta no puede ser nula&quot;);</span>
+<span class="fc" id="L28">        Objects.requireNonNull(policy, &quot;La política de valor de cartas no puede ser nula&quot;);</span>
+<span class="fc" id="L29">        return policy.valueOf(card);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

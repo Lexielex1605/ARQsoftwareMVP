@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FourJokersEvaluator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.rules.classic</a> &gt; <span class="el_source">FourJokersEvaluator.java</span></div><h1>FourJokersEvaluator.java</h1><pre class="source lang-java linenums">package app.rules.classic;
+
+import app.core.Card;
+import app.core.GameConfig;
+import app.rules.engine.CloseEvaluation;
+import app.rules.engine.HandPartition;
+import app.rules.engine.HandPartitioner;
+import app.rules.engine.Meld;
+import app.rules.engine.MeldType;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Evaluador de cierre especial: 4 Jokers en mano (-25 pts).
+ */
+<span class="fc" id="L18">public final class FourJokersEvaluator implements IClassicCloseEvaluator {</span>
+
+    public static final String CLOSE_TYPE = &quot;FOUR_JOKERS&quot;;
+    public static final int BONUS_POINTS = -25;
+    private static final int REQUIRED_JOKERS = 4;
+
+    @Override
+    public String getCloseType() {
+<span class="nc" id="L26">        return CLOSE_TYPE;</span>
+    }
+
+    @Override
+    public int getBonusPoints() {
+<span class="nc" id="L31">        return BONUS_POINTS;</span>
+    }
+
+    @Override
+    public Optional&lt;CloseEvaluation&gt; evaluate(List&lt;Card&gt; hand, GameConfig config, HandPartitioner partitioner) {
+<span class="pc bpc" id="L36" title="1 of 2 branches missed.">        if (hand.size() != GameConfig.HAND_SIZE) {</span>
+<span class="nc" id="L37">            return Optional.empty();</span>
+        }
+<span class="fc" id="L39">        List&lt;Card&gt; jokers = extractJokers(hand);</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">        if (jokers.size() &lt; REQUIRED_JOKERS) {</span>
+<span class="fc" id="L41">            return Optional.empty();</span>
+        }
+<span class="fc" id="L43">        Meld jokerMeld = new Meld(MeldType.SET, jokers.subList(0, REQUIRED_JOKERS));</span>
+<span class="fc" id="L44">        HandPartition partition = new HandPartition(List.of(jokerMeld), List.of(), 0);</span>
+<span class="fc" id="L45">        return Optional.of(CloseEvaluation.valid(CLOSE_TYPE, BONUS_POINTS, partition));</span>
+    }
+
+    private List&lt;Card&gt; extractJokers(List&lt;Card&gt; hand) {
+<span class="fc" id="L49">        List&lt;Card&gt; jokers = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        for (Card card : hand) {</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">            if (card.isJoker()) {</span>
+<span class="fc" id="L52">                jokers.add(card);</span>
+            }
+<span class="fc" id="L54">        }</span>
+<span class="fc" id="L55">        return jokers;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

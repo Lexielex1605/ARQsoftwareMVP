@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SqliteScoreRepository.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.scoring.infrastructure</a> &gt; <span class="el_source">SqliteScoreRepository.java</span></div><h1>SqliteScoreRepository.java</h1><pre class="source lang-java linenums">package app.scoring.infrastructure;
+
+import app.core.infrastructure.SqliteDatabaseManager;
+import app.scoring.service.IScoreRepository;
+import app.scoring.service.RoundHistoryEntry;
+import app.scoring.service.RoundScoreResult;
+import app.scoring.service.ScorePersistenceException;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Repositorio SQLite transaccional (ACID: BEGIN / COMMIT / ROLLBACK) para el cierre de rondas.
+ * Solo depende de app.core.infrastructure y app.scoring.service (cumple RG-03).
+ */
+public final class SqliteScoreRepository implements IScoreRepository {
+
+    private static final String STATUS_ACTIVE = &quot;ACTIVO&quot;;
+    private static final String STATUS_ELIMINATED = &quot;ELIMINADO&quot;;
+
+    private final SqliteDatabaseManager database;
+
+<span class="fc" id="L32">    public SqliteScoreRepository(SqliteDatabaseManager database) {</span>
+<span class="fc" id="L33">        this.database = Objects.requireNonNull(database, &quot;El gestor SQLite no puede ser nulo&quot;);</span>
+<span class="fc" id="L34">    }</span>
+
+    @Override
+    public void persistRoundSettlement(
+            String matchId,
+            int roundNumber,
+            String winnerId,
+            String closeType,
+            int winnerBonus,
+            Collection&lt;RoundScoreResult&gt; results
+    ) {
+<span class="fc" id="L45">        Objects.requireNonNull(matchId, &quot;El matchId no puede ser nulo&quot;);</span>
+<span class="fc" id="L46">        Objects.requireNonNull(winnerId, &quot;El winnerId no puede ser nulo&quot;);</span>
+<span class="fc" id="L47">        Objects.requireNonNull(closeType, &quot;El tipo de cierre no puede ser nulo&quot;);</span>
+<span class="fc" id="L48">        Objects.requireNonNull(results, &quot;Los resultados de ronda no pueden ser nulos&quot;);</span>
+
+<span class="fc" id="L50">        try (Connection conn = database.openConnection()) {</span>
+<span class="fc" id="L51">            conn.setAutoCommit(false);</span>
+            try {
+<span class="fc" id="L53">                long roundId = insertRound(conn, matchId, roundNumber, winnerId, closeType, winnerBonus);</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">                for (RoundScoreResult result : results) {</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                    String status = result.eliminated() ? STATUS_ELIMINATED : STATUS_ACTIVE;</span>
+<span class="fc" id="L56">                    insertRoundScore(conn, roundId, result, status);</span>
+<span class="fc" id="L57">                    updateParticipantScore(conn, matchId, result, status);</span>
+<span class="fc" id="L58">                }</span>
+<span class="fc" id="L59">                conn.commit();</span>
+<span class="fc" id="L60">            } catch (SQLException ex) {</span>
+<span class="fc" id="L61">                SqliteDatabaseManager.rollbackQuietly(conn);</span>
+<span class="fc" id="L62">                throw new ScorePersistenceException(</span>
+                        &quot;Transacción abortada (ROLLBACK) al liquidar ronda &quot; + roundNumber
+                                + &quot; de partida &quot; + matchId, ex);
+            } finally {
+<span class="fc" id="L66">                conn.setAutoCommit(true);</span>
+            }
+<span class="nc" id="L68">        } catch (SQLException ex) {</span>
+<span class="nc" id="L69">            throw new ScorePersistenceException(&quot;Error de conexión SQLite al liquidar ronda &quot; + roundNumber, ex);</span>
+<span class="fc" id="L70">        }</span>
+<span class="fc" id="L71">    }</span>
+
+    @Override
+    public List&lt;RoundHistoryEntry&gt; findRoundHistory(String matchId) {
+<span class="fc" id="L75">        String sql = &quot;&quot;&quot;</span>
+                SELECT ronda_id, numero_ronda, ganador_id, tipo_cierre, bono_cierre
+                FROM Ronda
+                WHERE partida_id = ?
+                ORDER BY numero_ronda ASC
+                &quot;&quot;&quot;;
+<span class="fc" id="L81">        List&lt;RoundHistoryEntry&gt; history = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L82">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L83">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L84">            ps.setString(1, matchId);</span>
+<span class="fc" id="L85">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">                while (rs.next()) {</span>
+<span class="fc" id="L87">                    long roundId = rs.getLong(&quot;ronda_id&quot;);</span>
+<span class="fc" id="L88">                    List&lt;RoundScoreResult&gt; scores = loadRoundScores(conn, roundId);</span>
+<span class="fc" id="L89">                    history.add(new RoundHistoryEntry(</span>
+<span class="fc" id="L90">                            rs.getInt(&quot;numero_ronda&quot;),</span>
+<span class="fc" id="L91">                            rs.getString(&quot;ganador_id&quot;),</span>
+<span class="fc" id="L92">                            rs.getString(&quot;tipo_cierre&quot;),</span>
+<span class="fc" id="L93">                            rs.getInt(&quot;bono_cierre&quot;),</span>
+                            scores
+                    ));
+<span class="fc" id="L96">                }</span>
+            }
+<span class="fc" id="L98">            return history;</span>
+<span class="nc" id="L99">        } catch (SQLException ex) {</span>
+<span class="nc" id="L100">            throw new ScorePersistenceException(&quot;Error leyendo historial de rondas para partida &quot; + matchId, ex);</span>
+        }
+    }
+
+    @Override
+    public Map&lt;String, Integer&gt; findAccumulatedScores(String matchId) {
+<span class="fc" id="L106">        String sql = &quot;&quot;&quot;</span>
+                SELECT jugador_id, puntaje_acumulado
+                FROM ParticipantePartida
+                WHERE partida_id = ?
+                ORDER BY asiento ASC
+                &quot;&quot;&quot;;
+<span class="fc" id="L112">        Map&lt;String, Integer&gt; scores = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L113">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L114">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L115">            ps.setString(1, matchId);</span>
+<span class="fc" id="L116">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">                while (rs.next()) {</span>
+<span class="fc" id="L118">                    scores.put(rs.getString(&quot;jugador_id&quot;), rs.getInt(&quot;puntaje_acumulado&quot;));</span>
+                }
+            }
+<span class="fc" id="L121">            return scores;</span>
+<span class="nc" id="L122">        } catch (SQLException ex) {</span>
+<span class="nc" id="L123">            throw new ScorePersistenceException(&quot;Error leyendo puntajes acumulados de partida &quot; + matchId, ex);</span>
+        }
+    }
+
+    private long insertRound(
+            Connection conn,
+            String matchId,
+            int roundNumber,
+            String winnerId,
+            String closeType,
+            int winnerBonus
+    ) throws SQLException {
+<span class="fc" id="L135">        String sql = &quot;&quot;&quot;</span>
+                INSERT INTO Ronda (partida_id, numero_ronda, ganador_id, tipo_cierre, bono_cierre)
+                VALUES (?, ?, ?, ?, ?)
+                &quot;&quot;&quot;;
+<span class="fc" id="L139">        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {</span>
+<span class="fc" id="L140">            ps.setString(1, matchId);</span>
+<span class="fc" id="L141">            ps.setInt(2, roundNumber);</span>
+<span class="fc" id="L142">            ps.setString(3, winnerId);</span>
+<span class="fc" id="L143">            ps.setString(4, closeType);</span>
+<span class="fc" id="L144">            ps.setInt(5, winnerBonus);</span>
+<span class="fc" id="L145">            ps.executeUpdate();</span>
+<span class="fc" id="L146">            try (ResultSet keys = ps.getGeneratedKeys()) {</span>
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">                if (!keys.next()) {</span>
+<span class="nc" id="L148">                    throw new SQLException(&quot;No se generó ronda_id para la ronda &quot; + roundNumber);</span>
+                }
+<span class="fc" id="L150">                return keys.getLong(1);</span>
+            }
+        }
+    }
+
+    private void insertRoundScore(
+            Connection conn,
+            long roundId,
+            RoundScoreResult result,
+            String status
+    ) throws SQLException {
+<span class="fc" id="L161">        String sql = &quot;&quot;&quot;</span>
+                INSERT INTO PuntajeRonda (
+                    ronda_id, jugador_id, delta_puntos, puntaje_acumulado, estado_resultante
+                ) VALUES (?, ?, ?, ?, ?)
+                &quot;&quot;&quot;;
+<span class="fc" id="L166">        try (PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L167">            ps.setLong(1, roundId);</span>
+<span class="fc" id="L168">            ps.setString(2, result.playerId());</span>
+<span class="fc" id="L169">            ps.setInt(3, result.roundDelta());</span>
+<span class="fc" id="L170">            ps.setInt(4, result.totalScore());</span>
+<span class="fc" id="L171">            ps.setString(5, status);</span>
+<span class="fc" id="L172">            ps.executeUpdate();</span>
+        }
+<span class="fc" id="L174">    }</span>
+
+    private void updateParticipantScore(
+            Connection conn,
+            String matchId,
+            RoundScoreResult result,
+            String status
+    ) throws SQLException {
+<span class="fc" id="L182">        String sql = &quot;&quot;&quot;</span>
+                UPDATE ParticipantePartida
+                SET puntaje_acumulado = ?, estado = ?
+                WHERE partida_id = ? AND jugador_id = ?
+                &quot;&quot;&quot;;
+<span class="fc" id="L187">        try (PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L188">            ps.setInt(1, result.totalScore());</span>
+<span class="fc" id="L189">            ps.setString(2, status);</span>
+<span class="fc" id="L190">            ps.setString(3, matchId);</span>
+<span class="fc" id="L191">            ps.setString(4, result.playerId());</span>
+<span class="fc" id="L192">            int affected = ps.executeUpdate();</span>
+<span class="pc bpc" id="L193" title="1 of 2 branches missed.">            if (affected != 1) {</span>
+<span class="nc" id="L194">                throw new SQLException(</span>
+<span class="nc" id="L195">                        &quot;Participante inexistente en partida &quot; + matchId + &quot;: &quot; + result.playerId());</span>
+            }
+        }
+<span class="fc" id="L198">    }</span>
+
+    private List&lt;RoundScoreResult&gt; loadRoundScores(Connection conn, long roundId) throws SQLException {
+<span class="fc" id="L201">        String sql = &quot;&quot;&quot;</span>
+                SELECT jugador_id, delta_puntos, puntaje_acumulado, estado_resultante
+                FROM PuntajeRonda
+                WHERE ronda_id = ?
+                ORDER BY puntaje_ronda_id ASC
+                &quot;&quot;&quot;;
+<span class="fc" id="L207">        List&lt;RoundScoreResult&gt; scores = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L208">        try (PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L209">            ps.setLong(1, roundId);</span>
+<span class="fc" id="L210">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">                while (rs.next()) {</span>
+<span class="fc" id="L212">                    scores.add(new RoundScoreResult(</span>
+<span class="fc" id="L213">                            rs.getString(&quot;jugador_id&quot;),</span>
+<span class="fc" id="L214">                            rs.getInt(&quot;delta_puntos&quot;),</span>
+<span class="fc" id="L215">                            rs.getInt(&quot;puntaje_acumulado&quot;),</span>
+<span class="fc" id="L216">                            STATUS_ELIMINATED.equals(rs.getString(&quot;estado_resultante&quot;))</span>
+                    ));
+                }
+            }
+        }
+<span class="fc" id="L221">        return scores;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

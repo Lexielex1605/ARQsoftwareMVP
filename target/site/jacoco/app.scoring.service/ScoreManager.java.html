@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ScoreManager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.scoring.service</a> &gt; <span class="el_source">ScoreManager.java</span></div><h1>ScoreManager.java</h1><pre class="source lang-java linenums">package app.scoring.service;
+
+import app.core.Card;
+import app.core.CardValuePolicy;
+import app.core.EliminationLimit;
+import app.core.GameConfig;
+import app.scoring.calculator.PenaltyCalculator;
+
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Administrador de puntajes acumulados y liquidación transaccional de rondas.
+ * Solo depende de app.core, app.scoring.calculator y app.scoring.service (cumple RG-03).
+ */
+public final class ScoreManager implements IScoreService {
+
+    private final PenaltyCalculator penaltyCalculator;
+    private final IScoreRepository scoreRepository;
+<span class="fc" id="L25">    private final Map&lt;String, Integer&gt; scores = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L26">    private final Set&lt;String&gt; eliminatedPlayers = new HashSet&lt;&gt;();</span>
+
+    public ScoreManager() {
+<span class="fc" id="L29">        this(new PenaltyCalculator(), null);</span>
+<span class="fc" id="L30">    }</span>
+
+    public ScoreManager(PenaltyCalculator penaltyCalculator) {
+<span class="nc" id="L33">        this(penaltyCalculator, null);</span>
+<span class="nc" id="L34">    }</span>
+
+    public ScoreManager(IScoreRepository scoreRepository) {
+<span class="fc" id="L37">        this(new PenaltyCalculator(), scoreRepository);</span>
+<span class="fc" id="L38">    }</span>
+
+<span class="fc" id="L40">    public ScoreManager(PenaltyCalculator penaltyCalculator, IScoreRepository scoreRepository) {</span>
+<span class="fc" id="L41">        this.penaltyCalculator = Objects.requireNonNull(</span>
+                penaltyCalculator, &quot;El calculador de penalizaciones no puede ser nulo&quot;);
+<span class="fc" id="L43">        this.scoreRepository = scoreRepository;</span>
+<span class="fc" id="L44">    }</span>
+
+    @Override
+    public void registerPlayer(String playerId) {
+<span class="fc" id="L48">        validatePlayerId(playerId);</span>
+<span class="fc" id="L49">        scores.putIfAbsent(playerId, 0);</span>
+<span class="fc" id="L50">    }</span>
+
+    @Override
+    public int getScore(String playerId) {
+<span class="fc" id="L54">        validatePlayerId(playerId);</span>
+<span class="fc" id="L55">        Integer score = scores.get(playerId);</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (score == null) {</span>
+<span class="fc" id="L57">            throw new IllegalArgumentException(&quot;Jugador no registrado en ScoreManager: &quot; + playerId);</span>
+        }
+<span class="fc" id="L59">        return score;</span>
+    }
+
+    @Override
+    public Map&lt;String, Integer&gt; getAllScores() {
+<span class="fc" id="L64">        return Collections.unmodifiableMap(new LinkedHashMap&lt;&gt;(scores));</span>
+    }
+
+    @Override
+    public boolean isEliminated(String playerId) {
+<span class="fc" id="L69">        validatePlayerId(playerId);</span>
+<span class="fc" id="L70">        return eliminatedPlayers.contains(playerId);</span>
+    }
+
+    @Override
+    public int calculatePenalty(List&lt;Card&gt; deadwoodCards, CardValuePolicy policy) {
+<span class="fc" id="L75">        return penaltyCalculator.calculateDeadwoodPenalty(deadwoodCards, policy);</span>
+    }
+
+    @Override
+    public RoundScoreResult applyRoundDelta(String playerId, int roundDelta, EliminationLimit limit) {
+<span class="fc" id="L80">        RoundScoreResult computed = computeProjectedResult(playerId, roundDelta, limit);</span>
+<span class="fc" id="L81">        commitInMemory(computed);</span>
+<span class="fc" id="L82">        return computed;</span>
+    }
+
+    @Override
+    public Map&lt;String, RoundScoreResult&gt; settleRound(
+            String winnerPlayerId,
+            int winnerBonus,
+            Map&lt;String, List&lt;Card&gt;&gt; opponentDeadwood,
+            GameConfig config
+    ) {
+<span class="fc" id="L92">        Map&lt;String, RoundScoreResult&gt; projected = computeRoundResults(</span>
+                winnerPlayerId, winnerBonus, opponentDeadwood, config);
+<span class="fc bfc" id="L94" title="All 2 branches covered.">        for (RoundScoreResult result : projected.values()) {</span>
+<span class="fc" id="L95">            commitInMemory(result);</span>
+<span class="fc" id="L96">        }</span>
+<span class="fc" id="L97">        return Collections.unmodifiableMap(projected);</span>
+    }
+
+    @Override
+    public Map&lt;String, RoundScoreResult&gt; settleAndPersistRound(
+            String matchId,
+            int roundNumber,
+            String winnerPlayerId,
+            String closeType,
+            int winnerBonus,
+            Map&lt;String, List&lt;Card&gt;&gt; opponentDeadwood,
+            GameConfig config
+    ) {
+<span class="fc" id="L110">        Objects.requireNonNull(matchId, &quot;El matchId no puede ser nulo&quot;);</span>
+<span class="fc" id="L111">        Objects.requireNonNull(closeType, &quot;El tipo de cierre no puede ser nulo&quot;);</span>
+<span class="pc bpc" id="L112" title="1 of 2 branches missed.">        if (roundNumber &lt; 1) {</span>
+<span class="nc" id="L113">            throw new IllegalArgumentException(&quot;El número de ronda debe ser &gt;= 1, recibido: &quot; + roundNumber);</span>
+        }
+
+        // 1. Calcular proyección sin mutar memoria todavía (preserva consistencia ante ROLLBACK)
+<span class="fc" id="L117">        Map&lt;String, RoundScoreResult&gt; projected = computeRoundResults(</span>
+                winnerPlayerId, winnerBonus, opponentDeadwood, config);
+
+        // 2. Persistir en SQLite dentro de transacción ACID (BEGIN / COMMIT / ROLLBACK)
+<span class="pc bpc" id="L121" title="1 of 2 branches missed.">        if (scoreRepository != null) {</span>
+<span class="fc" id="L122">            scoreRepository.persistRoundSettlement(</span>
+<span class="fc" id="L123">                    matchId, roundNumber, winnerPlayerId, closeType, winnerBonus, projected.values());</span>
+        }
+
+        // 3. Confirmar en memoria solo si el COMMIT en BD fue exitoso
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        for (RoundScoreResult result : projected.values()) {</span>
+<span class="fc" id="L128">            commitInMemory(result);</span>
+<span class="fc" id="L129">        }</span>
+<span class="fc" id="L130">        return Collections.unmodifiableMap(projected);</span>
+    }
+
+    @Override
+    public List&lt;RoundHistoryEntry&gt; getRoundHistory(String matchId) {
+<span class="fc" id="L135">        Objects.requireNonNull(matchId, &quot;El matchId no puede ser nulo&quot;);</span>
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        if (scoreRepository == null) {</span>
+<span class="nc" id="L137">            return List.of();</span>
+        }
+<span class="fc" id="L139">        return scoreRepository.findRoundHistory(matchId);</span>
+    }
+
+    @Override
+    public void resetScores() {
+<span class="fc" id="L144">        scores.clear();</span>
+<span class="fc" id="L145">        eliminatedPlayers.clear();</span>
+<span class="fc" id="L146">    }</span>
+
+    private Map&lt;String, RoundScoreResult&gt; computeRoundResults(
+            String winnerPlayerId,
+            int winnerBonus,
+            Map&lt;String, List&lt;Card&gt;&gt; opponentDeadwood,
+            GameConfig config
+    ) {
+<span class="fc" id="L154">        validatePlayerId(winnerPlayerId);</span>
+<span class="fc" id="L155">        Objects.requireNonNull(opponentDeadwood, &quot;El mapa de sobrantes no puede ser nulo&quot;);</span>
+<span class="fc" id="L156">        Objects.requireNonNull(config, &quot;La configuración no puede ser nula&quot;);</span>
+
+<span class="fc" id="L158">        EliminationLimit limit = config.getEliminationLimit();</span>
+<span class="fc" id="L159">        Map&lt;String, RoundScoreResult&gt; results = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L160">        results.put(winnerPlayerId, computeProjectedResult(winnerPlayerId, winnerBonus, limit));</span>
+
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        for (Map.Entry&lt;String, List&lt;Card&gt;&gt; entry : opponentDeadwood.entrySet()) {</span>
+<span class="fc" id="L163">            String opponentId = entry.getKey();</span>
+<span class="pc bpc" id="L164" title="1 of 2 branches missed.">            if (opponentId.equals(winnerPlayerId)) {</span>
+<span class="nc" id="L165">                continue;</span>
+            }
+<span class="fc" id="L167">            int penalty = calculatePenalty(entry.getValue(), config.getCardValuePolicy());</span>
+<span class="fc" id="L168">            results.put(opponentId, computeProjectedResult(opponentId, penalty, limit));</span>
+<span class="fc" id="L169">        }</span>
+<span class="fc" id="L170">        return results;</span>
+    }
+
+    private RoundScoreResult computeProjectedResult(
+            String playerId,
+            int roundDelta,
+            EliminationLimit limit
+    ) {
+<span class="fc" id="L178">        validatePlayerId(playerId);</span>
+<span class="fc" id="L179">        Objects.requireNonNull(limit, &quot;El límite de eliminación no puede ser nulo&quot;);</span>
+
+<span class="fc" id="L181">        int current = scores.getOrDefault(playerId, 0);</span>
+<span class="fc" id="L182">        int updated = current + roundDelta;</span>
+<span class="fc" id="L183">        boolean eliminated = limit.isEliminated(updated);</span>
+<span class="fc" id="L184">        return new RoundScoreResult(playerId, roundDelta, updated, eliminated);</span>
+    }
+
+    private void commitInMemory(RoundScoreResult result) {
+<span class="fc" id="L188">        scores.put(result.playerId(), result.totalScore());</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">        if (result.eliminated()) {</span>
+<span class="fc" id="L190">            eliminatedPlayers.add(result.playerId());</span>
+        } else {
+<span class="fc" id="L192">            eliminatedPlayers.remove(result.playerId());</span>
+        }
+<span class="fc" id="L194">    }</span>
+
+    private static void validatePlayerId(String playerId) {
+<span class="fc" id="L197">        Objects.requireNonNull(playerId, &quot;El playerId no puede ser nulo&quot;);</span>
+<span class="pc bpc" id="L198" title="1 of 2 branches missed.">        if (playerId.isBlank()) {</span>
+<span class="nc" id="L199">            throw new IllegalArgumentException(&quot;El playerId no puede estar vacío&quot;);</span>
+        }
+<span class="fc" id="L201">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

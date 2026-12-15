@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HandPartition.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.rules.engine</a> &gt; <span class="el_source">HandPartition.java</span></div><h1>HandPartition.java</h1><pre class="source lang-java linenums">package app.rules.engine;
+
+import app.core.Card;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Resultado de particionar una mano en combinaciones válidas y cartas sobrantes.
+ */
+public record HandPartition(
+        List&lt;Meld&gt; melds,
+        List&lt;Card&gt; deadwood,
+        int deadwoodPoints
+) {
+<span class="fc" id="L16">    public HandPartition {</span>
+<span class="fc" id="L17">        Objects.requireNonNull(melds, &quot;La lista de combinaciones no puede ser nula&quot;);</span>
+<span class="fc" id="L18">        Objects.requireNonNull(deadwood, &quot;La lista de sobrantes no puede ser nula&quot;);</span>
+<span class="pc bpc" id="L19" title="1 of 2 branches missed.">        if (deadwoodPoints &lt; 0) {</span>
+<span class="nc" id="L20">            throw new IllegalArgumentException(&quot;El puntaje sobrante no puede ser negativo: &quot; + deadwoodPoints);</span>
+        }
+<span class="fc" id="L22">        melds = List.copyOf(melds);</span>
+<span class="fc" id="L23">        deadwood = List.copyOf(deadwood);</span>
+<span class="fc" id="L24">    }</span>
+
+    public boolean isComplete() {
+<span class="fc" id="L27">        return deadwood.isEmpty();</span>
+    }
+
+    public int meldedCardCount() {
+<span class="fc" id="L31">        int total = 0;</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">        for (Meld meld : melds) {</span>
+<span class="fc" id="L33">            total += meld.size();</span>
+<span class="fc" id="L34">        }</span>
+<span class="fc" id="L35">        return total;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

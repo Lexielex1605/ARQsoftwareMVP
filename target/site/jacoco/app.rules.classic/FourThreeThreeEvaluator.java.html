@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FourThreeThreeEvaluator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.rules.classic</a> &gt; <span class="el_source">FourThreeThreeEvaluator.java</span></div><h1>FourThreeThreeEvaluator.java</h1><pre class="source lang-java linenums">package app.rules.classic;
+
+import java.util.List;
+
+/**
+ * Evaluador de cierre Clásica: cuarta de 4 cartas + dos ternas de 3 cartas (-10 pts).
+ */
+public final class FourThreeThreeEvaluator extends AbstractPatternCloseEvaluator {
+
+    public static final String CLOSE_TYPE = &quot;FOUR_THREE_THREE&quot;;
+    public static final int BONUS_POINTS = -10;
+<span class="fc" id="L12">    private static final List&lt;Integer&gt; PATTERN = List.of(4, 3, 3);</span>
+
+    public FourThreeThreeEvaluator() {
+<span class="fc" id="L15">        super(CLOSE_TYPE, BONUS_POINTS);</span>
+<span class="fc" id="L16">    }</span>
+
+    @Override
+    protected List&lt;Integer&gt; targetPattern() {
+<span class="fc" id="L20">        return PATTERN;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

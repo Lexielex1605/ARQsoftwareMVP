@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HandPartitioner.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.rules.engine</a> &gt; <span class="el_source">HandPartitioner.java</span></div><h1>HandPartitioner.java</h1><pre class="source lang-java linenums">package app.rules.engine;
+
+import app.core.Card;
+import app.core.CardValuePolicy;
+import app.core.CyclePolicy;
+import app.core.GameConfig;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Algoritmo exacto de partición óptima para manos de hasta 10 cartas (o 12 con robo).
+ * Detecta combinaciones válidas (escaleras, ternas/cuartas, espejos y Jokers) mediante
+ * búsqueda con máscaras de bits y programación dinámica manteniendo CC &lt;= 10 (RG-04).
+ */
+public final class HandPartitioner {
+
+    private static final int MAX_SUPPORTED_HAND_SIZE = 12;
+
+    private final MeldValidator meldValidator;
+
+    public HandPartitioner() {
+<span class="fc" id="L28">        this(new MeldValidator());</span>
+<span class="fc" id="L29">    }</span>
+
+<span class="fc" id="L31">    public HandPartitioner(MeldValidator meldValidator) {</span>
+<span class="fc" id="L32">        this.meldValidator = Objects.requireNonNull(meldValidator, &quot;El validador no puede ser nulo&quot;);</span>
+<span class="fc" id="L33">    }</span>
+
+    /**
+     * Encuentra la partición óptima que minimiza el puntaje de cartas sobrantes.
+     */
+    public HandPartition findBestPartition(List&lt;Card&gt; hand, GameConfig config) {
+<span class="fc" id="L39">        Objects.requireNonNull(hand, &quot;La mano no puede ser nula&quot;);</span>
+<span class="fc" id="L40">        Objects.requireNonNull(config, &quot;La configuración no puede ser nula&quot;);</span>
+<span class="fc" id="L41">        validateHandSize(hand);</span>
+
+<span class="fc" id="L43">        int size = hand.size();</span>
+<span class="pc bpc" id="L44" title="1 of 2 branches missed.">        if (size == 0) {</span>
+<span class="nc" id="L45">            return new HandPartition(List.of(), List.of(), 0);</span>
+        }
+
+<span class="fc" id="L48">        List&lt;IndexedMeld&gt; validMelds = enumerateValidMelds(hand, config.getCyclePolicy(), Set.of());</span>
+<span class="fc" id="L49">        int[] cardValues = computeCardValues(hand, config.getCardValuePolicy());</span>
+<span class="fc" id="L50">        HandPartition[] memo = new HandPartition[1 &lt;&lt; size];</span>
+<span class="fc" id="L51">        int fullMask = (1 &lt;&lt; size) - 1;</span>
+<span class="fc" id="L52">        return solveBest(fullMask, hand, validMelds, cardValues, memo);</span>
+    }
+
+    /**
+     * Busca una partición exacta que cubra toda la mano usando combinaciones con los tamaños exactos indicados.
+     * Por ejemplo: [10], [7, 3], [6, 4], [4, 3, 3] o [3, 3, 3].
+     */
+    public Optional&lt;HandPartition&gt; findExactPartition(
+            List&lt;Card&gt; hand,
+            List&lt;Integer&gt; targetSizes,
+            CyclePolicy cyclePolicy
+    ) {
+<span class="fc" id="L64">        Objects.requireNonNull(hand, &quot;La mano no puede ser nula&quot;);</span>
+<span class="fc" id="L65">        Objects.requireNonNull(targetSizes, &quot;Los tamaños objetivo no pueden ser nulos&quot;);</span>
+<span class="fc" id="L66">        Objects.requireNonNull(cyclePolicy, &quot;La política de ciclos no puede ser nula&quot;);</span>
+<span class="fc" id="L67">        validateHandSize(hand);</span>
+
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">        if (sumSizes(targetSizes) != hand.size()) {</span>
+<span class="nc" id="L70">            return Optional.empty();</span>
+        }
+
+<span class="fc" id="L73">        Set&lt;Integer&gt; allowedSizes = Set.copyOf(targetSizes);</span>
+<span class="fc" id="L74">        List&lt;IndexedMeld&gt; validMelds = enumerateValidMelds(hand, cyclePolicy, allowedSizes);</span>
+<span class="fc" id="L75">        Map&lt;Integer, List&lt;IndexedMeld&gt;&gt; bySize = groupBySize(validMelds);</span>
+
+<span class="fc" id="L77">        List&lt;Meld&gt; chosen = new ArrayList&lt;&gt;(targetSizes.size());</span>
+<span class="fc" id="L78">        int fullMask = (1 &lt;&lt; hand.size()) - 1;</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        if (!matchTargetSizes(0, fullMask, targetSizes, bySize, chosen)) {</span>
+<span class="fc" id="L80">            return Optional.empty();</span>
+        }
+<span class="fc" id="L82">        return Optional.of(new HandPartition(chosen, List.of(), 0));</span>
+    }
+
+    private HandPartition solveBest(
+            int mask,
+            List&lt;Card&gt; hand,
+            List&lt;IndexedMeld&gt; validMelds,
+            int[] cardValues,
+            HandPartition[] memo
+    ) {
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (memo[mask] != null) {</span>
+<span class="fc" id="L93">            return memo[mask];</span>
+        }
+<span class="fc" id="L95">        HandPartition best = buildDeadwoodOnly(mask, hand, cardValues);</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        for (IndexedMeld candidate : validMelds) {</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">            if ((candidate.mask() &amp; mask) == candidate.mask()) {</span>
+<span class="fc" id="L98">                HandPartition rest = solveBest(mask ^ candidate.mask(), hand, validMelds, cardValues, memo);</span>
+<span class="fc" id="L99">                HandPartition combined = prependMeld(candidate.meld(), rest);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">                if (isBetter(combined, best)) {</span>
+<span class="fc" id="L101">                    best = combined;</span>
+                }
+            }
+<span class="fc" id="L104">        }</span>
+<span class="fc" id="L105">        memo[mask] = best;</span>
+<span class="fc" id="L106">        return best;</span>
+    }
+
+    private boolean matchTargetSizes(
+            int index,
+            int remainingMask,
+            List&lt;Integer&gt; targetSizes,
+            Map&lt;Integer, List&lt;IndexedMeld&gt;&gt; bySize,
+            List&lt;Meld&gt; chosen
+    ) {
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        if (index == targetSizes.size()) {</span>
+<span class="pc bpc" id="L117" title="1 of 2 branches missed.">            return remainingMask == 0;</span>
+        }
+<span class="fc" id="L119">        int requiredSize = targetSizes.get(index);</span>
+<span class="fc" id="L120">        List&lt;IndexedMeld&gt; candidates = bySize.getOrDefault(requiredSize, List.of());</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        for (IndexedMeld candidate : candidates) {</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            if ((candidate.mask() &amp; remainingMask) == candidate.mask()) {</span>
+<span class="fc" id="L123">                chosen.add(candidate.meld());</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">                if (matchTargetSizes(index + 1, remainingMask ^ candidate.mask(), targetSizes, bySize, chosen)) {</span>
+<span class="fc" id="L125">                    return true;</span>
+                }
+<span class="fc" id="L127">                chosen.remove(chosen.size() - 1);</span>
+            }
+<span class="fc" id="L129">        }</span>
+<span class="fc" id="L130">        return false;</span>
+    }
+
+    private List&lt;IndexedMeld&gt; enumerateValidMelds(
+            List&lt;Card&gt; hand,
+            CyclePolicy cyclePolicy,
+            Set&lt;Integer&gt; allowedSizes
+    ) {
+<span class="fc" id="L138">        int totalMasks = 1 &lt;&lt; hand.size();</span>
+<span class="fc" id="L139">        List&lt;IndexedMeld&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        for (int mask = 1; mask &lt; totalMasks; mask++) {</span>
+<span class="fc" id="L141">            int bits = Integer.bitCount(mask);</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">            if (!isEligibleSize(bits, allowedSizes)) {</span>
+<span class="fc" id="L143">                continue;</span>
+            }
+<span class="fc" id="L145">            List&lt;Card&gt; subset = extractSubset(hand, mask);</span>
+<span class="fc" id="L146">            Optional&lt;MeldType&gt; type = meldValidator.classify(subset, cyclePolicy);</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">            if (type.isPresent()) {</span>
+<span class="fc" id="L148">                result.add(new IndexedMeld(mask, new Meld(type.get(), subset)));</span>
+            }
+        }
+<span class="fc" id="L151">        return result;</span>
+    }
+
+    private boolean isEligibleSize(int bits, Set&lt;Integer&gt; allowedSizes) {
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        if (bits &lt; 3) {</span>
+<span class="fc" id="L156">            return false;</span>
+        }
+<span class="fc bfc" id="L158" title="All 4 branches covered.">        return allowedSizes.isEmpty() || allowedSizes.contains(bits);</span>
+    }
+
+    private Map&lt;Integer, List&lt;IndexedMeld&gt;&gt; groupBySize(List&lt;IndexedMeld&gt; melds) {
+<span class="fc" id="L162">        Map&lt;Integer, List&lt;IndexedMeld&gt;&gt; bySize = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        for (IndexedMeld item : melds) {</span>
+<span class="fc" id="L164">            bySize.computeIfAbsent(item.meld().size(), key -&gt; new ArrayList&lt;&gt;()).add(item);</span>
+<span class="fc" id="L165">        }</span>
+<span class="fc" id="L166">        return bySize;</span>
+    }
+
+    private List&lt;Card&gt; extractSubset(List&lt;Card&gt; hand, int mask) {
+<span class="fc" id="L170">        List&lt;Card&gt; subset = new ArrayList&lt;&gt;(Integer.bitCount(mask));</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">        for (int i = 0; i &lt; hand.size(); i++) {</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">            if ((mask &amp; (1 &lt;&lt; i)) != 0) {</span>
+<span class="fc" id="L173">                subset.add(hand.get(i));</span>
+            }
+        }
+<span class="fc" id="L176">        return subset;</span>
+    }
+
+    private int[] computeCardValues(List&lt;Card&gt; hand, CardValuePolicy policy) {
+<span class="fc" id="L180">        int[] values = new int[hand.size()];</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        for (int i = 0; i &lt; hand.size(); i++) {</span>
+<span class="fc" id="L182">            values[i] = policy.valueOf(hand.get(i));</span>
+        }
+<span class="fc" id="L184">        return values;</span>
+    }
+
+    private HandPartition buildDeadwoodOnly(int mask, List&lt;Card&gt; hand, int[] cardValues) {
+<span class="fc" id="L188">        List&lt;Card&gt; deadwood = new ArrayList&lt;&gt;(Integer.bitCount(mask));</span>
+<span class="fc" id="L189">        int points = 0;</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        for (int i = 0; i &lt; hand.size(); i++) {</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">            if ((mask &amp; (1 &lt;&lt; i)) != 0) {</span>
+<span class="fc" id="L192">                deadwood.add(hand.get(i));</span>
+<span class="fc" id="L193">                points += cardValues[i];</span>
+            }
+        }
+<span class="fc" id="L196">        return new HandPartition(List.of(), deadwood, points);</span>
+    }
+
+    private HandPartition prependMeld(Meld meld, HandPartition rest) {
+<span class="fc" id="L200">        List&lt;Meld&gt; melds = new ArrayList&lt;&gt;(rest.melds().size() + 1);</span>
+<span class="fc" id="L201">        melds.add(meld);</span>
+<span class="fc" id="L202">        melds.addAll(rest.melds());</span>
+<span class="fc" id="L203">        return new HandPartition(melds, rest.deadwood(), rest.deadwoodPoints());</span>
+    }
+
+    private boolean isBetter(HandPartition candidate, HandPartition current) {
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        if (candidate.deadwoodPoints() != current.deadwoodPoints()) {</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">            return candidate.deadwoodPoints() &lt; current.deadwoodPoints();</span>
+        }
+<span class="pc bpc" id="L210" title="1 of 2 branches missed.">        if (candidate.meldedCardCount() != current.meldedCardCount()) {</span>
+<span class="nc bnc" id="L211" title="All 2 branches missed.">            return candidate.meldedCardCount() &gt; current.meldedCardCount();</span>
+        }
+<span class="pc bpc" id="L213" title="1 of 2 branches missed.">        return candidate.melds().size() &lt; current.melds().size();</span>
+    }
+
+    private int sumSizes(List&lt;Integer&gt; targetSizes) {
+<span class="fc" id="L217">        int total = 0;</span>
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        for (int size : targetSizes) {</span>
+<span class="fc" id="L219">            total += size;</span>
+<span class="fc" id="L220">        }</span>
+<span class="fc" id="L221">        return total;</span>
+    }
+
+    private void validateHandSize(List&lt;Card&gt; hand) {
+<span class="pc bpc" id="L225" title="1 of 2 branches missed.">        if (hand.size() &gt; MAX_SUPPORTED_HAND_SIZE) {</span>
+<span class="nc" id="L226">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L227">                    &quot;Tamaño máximo de mano soportado: &quot; + MAX_SUPPORTED_HAND_SIZE + &quot;, recibido: &quot; + hand.size());</span>
+        }
+<span class="fc" id="L229">    }</span>
+
+<span class="fc" id="L231">    private record IndexedMeld(int mask, Meld meld) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

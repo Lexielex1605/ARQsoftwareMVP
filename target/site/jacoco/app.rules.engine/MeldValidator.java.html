@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MeldValidator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.rules.engine</a> &gt; <span class="el_source">MeldValidator.java</span></div><h1>MeldValidator.java</h1><pre class="source lang-java linenums">package app.rules.engine;
+
+import app.core.Card;
+import app.core.CyclePolicy;
+import app.core.Rank;
+import app.core.Suit;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Valida si un conjunto de cartas forma una escalera, terna/cuarta o espejo válido.
+ * Todos los métodos se mantienen con complejidad ciclomática baja (RG-04).
+ */
+<span class="fc" id="L19">public final class MeldValidator {</span>
+
+    private static final int MIN_MELD_SIZE = 3;
+    private static final int MAX_SET_SIZE = 4;
+    private static final int MAX_STRAIGHT_SIZE = 13;
+
+    public Optional&lt;MeldType&gt; classify(List&lt;Card&gt; cards, CyclePolicy cyclePolicy) {
+<span class="fc" id="L26">        Objects.requireNonNull(cards, &quot;Las cartas no pueden ser nulas&quot;);</span>
+<span class="fc" id="L27">        Objects.requireNonNull(cyclePolicy, &quot;La política de ciclos no puede ser nula&quot;);</span>
+<span class="pc bpc" id="L28" title="1 of 2 branches missed.">        if (cards.size() &lt; MIN_MELD_SIZE) {</span>
+<span class="nc" id="L29">            return Optional.empty();</span>
+        }
+<span class="fc bfc" id="L31" title="All 2 branches covered.">        if (isValidStraight(cards, cyclePolicy)) {</span>
+<span class="fc" id="L32">            return Optional.of(MeldType.STRAIGHT);</span>
+        }
+<span class="fc bfc" id="L34" title="All 2 branches covered.">        if (isValidSet(cards)) {</span>
+<span class="fc" id="L35">            return Optional.of(MeldType.SET);</span>
+        }
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        if (isValidMirror(cards)) {</span>
+<span class="fc" id="L38">            return Optional.of(MeldType.MIRROR);</span>
+        }
+<span class="fc" id="L40">        return Optional.empty();</span>
+    }
+
+    public boolean isValidMeld(List&lt;Card&gt; cards, CyclePolicy cyclePolicy) {
+<span class="fc" id="L44">        return classify(cards, cyclePolicy).isPresent();</span>
+    }
+
+    public boolean isValidStraight(List&lt;Card&gt; cards, CyclePolicy cyclePolicy) {
+<span class="pc bpc" id="L48" title="2 of 4 branches missed.">        if (cards.size() &lt; MIN_MELD_SIZE || cards.size() &gt; MAX_STRAIGHT_SIZE) {</span>
+<span class="nc" id="L49">            return false;</span>
+        }
+<span class="fc" id="L51">        List&lt;Card&gt; nonJokers = extractNonJokers(cards);</span>
+<span class="fc" id="L52">        int jokerCount = cards.size() - nonJokers.size();</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">        if (!allSameSuit(nonJokers)) {</span>
+<span class="fc" id="L54">            return false;</span>
+        }
+<span class="fc" id="L56">        return cyclePolicy.isValidSequence(extractRanks(nonJokers), jokerCount);</span>
+    }
+
+    public boolean isValidSet(List&lt;Card&gt; cards) {
+<span class="pc bpc" id="L60" title="1 of 4 branches missed.">        if (cards.size() &lt; MIN_MELD_SIZE || cards.size() &gt; MAX_SET_SIZE) {</span>
+<span class="fc" id="L61">            return false;</span>
+        }
+<span class="fc" id="L63">        List&lt;Card&gt; nonJokers = extractNonJokers(cards);</span>
+<span class="fc bfc" id="L64" title="All 4 branches covered.">        return allSameRank(nonJokers) &amp;&amp; allDistinctSuits(nonJokers);</span>
+    }
+
+    public boolean isValidMirror(List&lt;Card&gt; cards) {
+<span class="pc bpc" id="L68" title="1 of 4 branches missed.">        if (cards.size() &lt; MIN_MELD_SIZE || cards.size() &gt; MAX_SET_SIZE) {</span>
+<span class="fc" id="L69">            return false;</span>
+        }
+<span class="fc" id="L71">        List&lt;Card&gt; nonJokers = extractNonJokers(cards);</span>
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">        if (nonJokers.size() &lt; 2) {</span>
+<span class="nc" id="L73">            return false;</span>
+        }
+<span class="pc bpc" id="L75" title="1 of 4 branches missed.">        return allSameRank(nonJokers) &amp;&amp; !allDistinctSuits(nonJokers);</span>
+    }
+
+    private List&lt;Card&gt; extractNonJokers(List&lt;Card&gt; cards) {
+<span class="fc" id="L79">        List&lt;Card&gt; result = new ArrayList&lt;&gt;(cards.size());</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        for (Card card : cards) {</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">            if (!card.isJoker()) {</span>
+<span class="fc" id="L82">                result.add(card);</span>
+            }
+<span class="fc" id="L84">        }</span>
+<span class="fc" id="L85">        return result;</span>
+    }
+
+    private List&lt;Rank&gt; extractRanks(List&lt;Card&gt; cards) {
+<span class="fc" id="L89">        List&lt;Rank&gt; ranks = new ArrayList&lt;&gt;(cards.size());</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">        for (Card card : cards) {</span>
+<span class="fc" id="L91">            ranks.add(card.rank());</span>
+<span class="fc" id="L92">        }</span>
+<span class="fc" id="L93">        return ranks;</span>
+    }
+
+    private boolean allSameSuit(List&lt;Card&gt; cards) {
+<span class="pc bpc" id="L97" title="1 of 2 branches missed.">        if (cards.isEmpty()) {</span>
+<span class="nc" id="L98">            return true;</span>
+        }
+<span class="fc" id="L100">        Suit expected = cards.get(0).suit();</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        for (Card card : cards) {</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">            if (card.suit() != expected) {</span>
+<span class="fc" id="L103">                return false;</span>
+            }
+<span class="fc" id="L105">        }</span>
+<span class="fc" id="L106">        return true;</span>
+    }
+
+    private boolean allSameRank(List&lt;Card&gt; cards) {
+<span class="pc bpc" id="L110" title="1 of 2 branches missed.">        if (cards.isEmpty()) {</span>
+<span class="nc" id="L111">            return true;</span>
+        }
+<span class="fc" id="L113">        Rank expected = cards.get(0).rank();</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        for (Card card : cards) {</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">            if (card.rank() != expected) {</span>
+<span class="fc" id="L116">                return false;</span>
+            }
+<span class="fc" id="L118">        }</span>
+<span class="fc" id="L119">        return true;</span>
+    }
+
+    private boolean allDistinctSuits(List&lt;Card&gt; cards) {
+<span class="fc" id="L123">        Set&lt;Suit&gt; seen = EnumSet.noneOf(Suit.class);</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        for (Card card : cards) {</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">            if (!seen.add(card.suit())) {</span>
+<span class="fc" id="L126">                return false;</span>
+            }
+<span class="fc" id="L128">        }</span>
+<span class="fc" id="L129">        return true;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>
