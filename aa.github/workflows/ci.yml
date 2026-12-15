@@ -1,0 +1,38 @@
+name: CI - Fitness Functions y Calidad
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  gobernanza-arquitectonica:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "maven"
+
+      - name: Ejecutar compilacion y verificacion Maven
+        run: mvn clean verify
+
+      - name: Ejecutar Fitness Functions de arquitectura
+        run: mvn test -Dtest=ArchitectureFitnessTest,TransportIsolationTest
+
+      - name: Empaquetar artefacto JAR (CD)
+        run: mvn package -DskipTests
+
+      - name: Subir artefacto JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: juego-cartas-jar
+          path: target/*.jar
+          if-no-files-found: error
