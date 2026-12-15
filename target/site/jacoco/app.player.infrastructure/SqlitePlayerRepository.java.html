@@ -1,0 +1,369 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SqlitePlayerRepository.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.player.infrastructure</a> &gt; <span class="el_source">SqlitePlayerRepository.java</span></div><h1>SqlitePlayerRepository.java</h1><pre class="source lang-java linenums">package app.player.infrastructure;
+
+import app.core.CardValuePolicy;
+import app.core.CyclePolicy;
+import app.core.EliminationLimit;
+import app.core.GameConfig;
+import app.core.GameMode;
+import app.core.infrastructure.SqliteDatabaseManager;
+import app.player.MatchStatus;
+import app.player.ParticipantStatus;
+import app.player.Player;
+import app.player.RoomSession;
+import app.player.service.IPlayerRepository;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Repositorio SQLite para gestión transaccional de Jugador, Partida y ParticipantePartida.
+ */
+public final class SqlitePlayerRepository implements IPlayerRepository {
+
+    private final SqliteDatabaseManager database;
+
+<span class="fc" id="L31">    public SqlitePlayerRepository(SqliteDatabaseManager database) {</span>
+<span class="fc" id="L32">        this.database = Objects.requireNonNull(database, &quot;El gestor SQLite no puede ser nulo&quot;);</span>
+<span class="fc" id="L33">    }</span>
+
+    @Override
+    public void createMatchWithHost(String matchId, String roomCode, GameConfig config, Player host) {
+<span class="fc" id="L37">        try (Connection conn = database.openConnection()) {</span>
+<span class="fc" id="L38">            conn.setAutoCommit(false);</span>
+            try {
+<span class="fc" id="L40">                insertPlayer(conn, host);</span>
+<span class="fc" id="L41">                insertMatch(conn, matchId, roomCode, config);</span>
+<span class="fc" id="L42">                insertParticipant(conn, matchId, host);</span>
+<span class="fc" id="L43">                conn.commit();</span>
+<span class="nc" id="L44">            } catch (SQLException ex) {</span>
+<span class="nc" id="L45">                SqliteDatabaseManager.rollbackQuietly(conn);</span>
+<span class="nc" id="L46">                throw ex;</span>
+            } finally {
+<span class="fc" id="L48">                conn.setAutoCommit(true);</span>
+            }
+<span class="nc" id="L50">        } catch (SQLException ex) {</span>
+<span class="nc" id="L51">            throw new IllegalStateException(&quot;Error creando partida en SQLite: &quot; + roomCode, ex);</span>
+<span class="fc" id="L52">        }</span>
+<span class="fc" id="L53">    }</span>
+
+    @Override
+    public void addParticipant(String matchId, Player player) {
+<span class="fc" id="L57">        try (Connection conn = database.openConnection()) {</span>
+<span class="fc" id="L58">            conn.setAutoCommit(false);</span>
+            try {
+<span class="fc" id="L60">                insertPlayer(conn, player);</span>
+<span class="fc" id="L61">                insertParticipant(conn, matchId, player);</span>
+<span class="fc" id="L62">                conn.commit();</span>
+<span class="nc" id="L63">            } catch (SQLException ex) {</span>
+<span class="nc" id="L64">                SqliteDatabaseManager.rollbackQuietly(conn);</span>
+<span class="nc" id="L65">                throw ex;</span>
+            } finally {
+<span class="fc" id="L67">                conn.setAutoCommit(true);</span>
+            }
+<span class="nc" id="L69">        } catch (SQLException ex) {</span>
+<span class="nc" id="L70">            throw new IllegalStateException(&quot;Error registrando participante en partida &quot; + matchId, ex);</span>
+<span class="fc" id="L71">        }</span>
+<span class="fc" id="L72">    }</span>
+
+    @Override
+    public boolean roomCodeExists(String roomCode) {
+<span class="fc" id="L76">        String sql = &quot;SELECT 1 FROM Partida WHERE codigo_sala = ?&quot;;</span>
+<span class="fc" id="L77">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L78">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L79">            ps.setString(1, roomCode);</span>
+<span class="fc" id="L80">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc" id="L81">                return rs.next();</span>
+            }
+<span class="nc" id="L83">        } catch (SQLException ex) {</span>
+<span class="nc" id="L84">            throw new IllegalStateException(&quot;Error consultando existencia de sala &quot; + roomCode, ex);</span>
+        }
+    }
+
+    @Override
+    public Optional&lt;RoomSession&gt; findRoomByCode(String roomCode) {
+<span class="fc" id="L90">        String sql = &quot;&quot;&quot;</span>
+                SELECT partida_id, codigo_sala, modalidad, max_jugadores, num_barajas,
+                       incluir_jokers, politica_valor, politica_ciclo, limite_eliminacion,
+                       limite_cierre_apuntado, estado, ganador_id
+                FROM Partida
+                WHERE codigo_sala = ?
+                &quot;&quot;&quot;;
+<span class="fc" id="L97">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L98">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L99">            ps.setString(1, roomCode);</span>
+<span class="fc" id="L100">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="pc bpc" id="L101" title="1 of 2 branches missed.">                if (!rs.next()) {</span>
+<span class="nc" id="L102">                    return Optional.empty();</span>
+                }
+<span class="fc" id="L104">                String matchId = rs.getString(&quot;partida_id&quot;);</span>
+<span class="fc" id="L105">                GameConfig config = mapConfig(rs);</span>
+<span class="fc" id="L106">                MatchStatus status = MatchStatus.valueOf(rs.getString(&quot;estado&quot;));</span>
+<span class="fc" id="L107">                String winnerId = rs.getString(&quot;ganador_id&quot;);</span>
+<span class="fc" id="L108">                List&lt;Player&gt; players = loadParticipants(conn, matchId);</span>
+<span class="fc" id="L109">                return Optional.of(new RoomSession(matchId, roomCode, config, status, winnerId, players));</span>
+<span class="nc bnc" id="L110" title="All 2 branches missed.">            }</span>
+<span class="nc bnc" id="L111" title="All 4 branches missed.">        } catch (SQLException ex) {</span>
+<span class="nc" id="L112">            throw new IllegalStateException(&quot;Error cargando sala &quot; + roomCode, ex);</span>
+        }
+    }
+
+    @Override
+    public Optional&lt;Player&gt; findPlayerBySessionToken(String roomCode, String sessionToken) {
+<span class="fc" id="L118">        String sql = &quot;&quot;&quot;</span>
+                SELECT j.jugador_id, j.nombre, j.token_sesion,
+                       pp.asiento, pp.puntaje_acumulado, pp.estado, pp.conectado, pp.es_anfitrion
+                FROM ParticipantePartida pp
+                JOIN Jugador j ON j.jugador_id = pp.jugador_id
+                JOIN Partida p ON p.partida_id = pp.partida_id
+                WHERE p.codigo_sala = ? AND j.token_sesion = ?
+                &quot;&quot;&quot;;
+<span class="fc" id="L126">        return querySinglePlayer(sql, roomCode, sessionToken);</span>
+    }
+
+    @Override
+    public Optional&lt;Player&gt; findPlayerById(String roomCode, String playerId) {
+<span class="fc" id="L131">        String sql = &quot;&quot;&quot;</span>
+                SELECT j.jugador_id, j.nombre, j.token_sesion,
+                       pp.asiento, pp.puntaje_acumulado, pp.estado, pp.conectado, pp.es_anfitrion
+                FROM ParticipantePartida pp
+                JOIN Jugador j ON j.jugador_id = pp.jugador_id
+                JOIN Partida p ON p.partida_id = pp.partida_id
+                WHERE p.codigo_sala = ? AND j.jugador_id = ?
+                &quot;&quot;&quot;;
+<span class="fc" id="L139">        return querySinglePlayer(sql, roomCode, playerId);</span>
+    }
+
+    @Override
+    public void updateConnectionStatus(String matchId, String playerId, boolean connected) {
+<span class="fc" id="L144">        String sql = &quot;UPDATE ParticipantePartida SET conectado = ? WHERE partida_id = ? AND jugador_id = ?&quot;;</span>
+<span class="fc" id="L145">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L146">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">            ps.setInt(1, connected ? 1 : 0);</span>
+<span class="fc" id="L148">            ps.setString(2, matchId);</span>
+<span class="fc" id="L149">            ps.setString(3, playerId);</span>
+<span class="fc" id="L150">            ps.executeUpdate();</span>
+<span class="nc" id="L151">        } catch (SQLException ex) {</span>
+<span class="nc" id="L152">            throw new IllegalStateException(&quot;Error actualizando estado de conexión del jugador &quot; + playerId, ex);</span>
+<span class="fc" id="L153">        }</span>
+<span class="fc" id="L154">    }</span>
+
+    @Override
+    public void updateParticipantStatus(String matchId, String playerId, ParticipantStatus status) {
+<span class="fc" id="L158">        String sql = &quot;UPDATE ParticipantePartida SET estado = ? WHERE partida_id = ? AND jugador_id = ?&quot;;</span>
+<span class="fc" id="L159">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L160">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L161">            ps.setString(1, status.name());</span>
+<span class="fc" id="L162">            ps.setString(2, matchId);</span>
+<span class="fc" id="L163">            ps.setString(3, playerId);</span>
+<span class="fc" id="L164">            ps.executeUpdate();</span>
+<span class="nc" id="L165">        } catch (SQLException ex) {</span>
+<span class="nc" id="L166">            throw new IllegalStateException(&quot;Error actualizando estado del participante &quot; + playerId, ex);</span>
+<span class="fc" id="L167">        }</span>
+<span class="fc" id="L168">    }</span>
+
+    @Override
+    public void markParticipantAbandoned(String matchId, String playerId, String newHostPlayerId) {
+<span class="fc" id="L172">        String abandonSql = &quot;&quot;&quot;</span>
+                UPDATE ParticipantePartida
+                SET estado = 'ABANDONADO', conectado = 0, es_anfitrion = 0
+                WHERE partida_id = ? AND jugador_id = ?
+                &quot;&quot;&quot;;
+<span class="fc" id="L177">        String promoteHostSql = &quot;&quot;&quot;</span>
+                UPDATE ParticipantePartida
+                SET es_anfitrion = 1
+                WHERE partida_id = ? AND jugador_id = ?
+                &quot;&quot;&quot;;
+<span class="fc" id="L182">        try (Connection conn = database.openConnection()) {</span>
+<span class="fc" id="L183">            conn.setAutoCommit(false);</span>
+            try {
+<span class="fc" id="L185">                try (PreparedStatement ps = conn.prepareStatement(abandonSql)) {</span>
+<span class="fc" id="L186">                    ps.setString(1, matchId);</span>
+<span class="fc" id="L187">                    ps.setString(2, playerId);</span>
+<span class="fc" id="L188">                    ps.executeUpdate();</span>
+                }
+<span class="fc bfc" id="L190" title="All 2 branches covered.">                if (newHostPlayerId != null) {</span>
+<span class="fc" id="L191">                    try (PreparedStatement ps = conn.prepareStatement(promoteHostSql)) {</span>
+<span class="fc" id="L192">                        ps.setString(1, matchId);</span>
+<span class="fc" id="L193">                        ps.setString(2, newHostPlayerId);</span>
+<span class="fc" id="L194">                        ps.executeUpdate();</span>
+                    }
+                }
+<span class="fc" id="L197">                conn.commit();</span>
+<span class="nc" id="L198">            } catch (SQLException ex) {</span>
+<span class="nc" id="L199">                SqliteDatabaseManager.rollbackQuietly(conn);</span>
+<span class="nc" id="L200">                throw ex;</span>
+            } finally {
+<span class="fc" id="L202">                conn.setAutoCommit(true);</span>
+            }
+<span class="nc" id="L204">        } catch (SQLException ex) {</span>
+<span class="nc" id="L205">            throw new IllegalStateException(&quot;Error registrando abandono del jugador &quot; + playerId, ex);</span>
+<span class="fc" id="L206">        }</span>
+<span class="fc" id="L207">    }</span>
+
+    @Override
+    public void updateMatchStatus(String matchId, MatchStatus status, String winnerId) {
+<span class="fc" id="L211">        String sql = &quot;&quot;&quot;</span>
+                UPDATE Partida
+                SET estado = ?, ganador_id = ?, actualizado_en = CURRENT_TIMESTAMP
+                WHERE partida_id = ?
+                &quot;&quot;&quot;;
+<span class="fc" id="L216">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L217">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L218">            ps.setString(1, status.name());</span>
+<span class="fc" id="L219">            ps.setString(2, winnerId);</span>
+<span class="fc" id="L220">            ps.setString(3, matchId);</span>
+<span class="fc" id="L221">            ps.executeUpdate();</span>
+<span class="nc" id="L222">        } catch (SQLException ex) {</span>
+<span class="nc" id="L223">            throw new IllegalStateException(&quot;Error actualizando estado de partida &quot; + matchId, ex);</span>
+<span class="fc" id="L224">        }</span>
+<span class="fc" id="L225">    }</span>
+
+    @Override
+    public void updateRoomConfig(String matchId, GameConfig config) {
+<span class="nc" id="L229">        String sql = &quot;&quot;&quot;</span>
+                UPDATE Partida
+                SET modalidad = ?, max_jugadores = ?, num_barajas = ?, incluir_jokers = ?,
+                    politica_valor = ?, politica_ciclo = ?, limite_eliminacion = ?,
+                    limite_cierre_apuntado = ?, actualizado_en = CURRENT_TIMESTAMP
+                WHERE partida_id = ?
+                &quot;&quot;&quot;;
+<span class="nc" id="L236">        try (Connection conn = database.openConnection();</span>
+<span class="nc" id="L237">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="nc" id="L238">            ps.setString(1, config.getGameMode().name());</span>
+<span class="nc" id="L239">            ps.setInt(2, config.getMaxPlayers());</span>
+<span class="nc" id="L240">            ps.setInt(3, config.getDeckCount());</span>
+<span class="nc bnc" id="L241" title="All 2 branches missed.">            ps.setInt(4, config.isIncludeJokers() ? 1 : 0);</span>
+<span class="nc" id="L242">            ps.setString(5, config.getCardValuePolicy().name());</span>
+<span class="nc" id="L243">            ps.setString(6, config.getCyclePolicy().name());</span>
+<span class="nc" id="L244">            ps.setInt(7, config.getEliminationLimit().getPoints());</span>
+<span class="nc" id="L245">            ps.setInt(8, config.getApuntadoCloseLimit());</span>
+<span class="nc" id="L246">            ps.setString(9, matchId);</span>
+<span class="nc" id="L247">            ps.executeUpdate();</span>
+<span class="nc" id="L248">        } catch (SQLException ex) {</span>
+<span class="nc" id="L249">            throw new IllegalStateException(&quot;Error actualizando configuración de partida &quot; + matchId, ex);</span>
+<span class="nc" id="L250">        }</span>
+<span class="nc" id="L251">    }</span>
+
+    private void insertPlayer(Connection conn, Player player) throws SQLException {
+<span class="fc" id="L254">        String sql = &quot;INSERT INTO Jugador (jugador_id, nombre, token_sesion) VALUES (?, ?, ?)&quot;;</span>
+<span class="fc" id="L255">        try (PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L256">            ps.setString(1, player.getPlayerId());</span>
+<span class="fc" id="L257">            ps.setString(2, player.getName());</span>
+<span class="fc" id="L258">            ps.setString(3, player.getSessionToken());</span>
+<span class="fc" id="L259">            ps.executeUpdate();</span>
+        }
+<span class="fc" id="L261">    }</span>
+
+    private void insertMatch(Connection conn, String matchId, String roomCode, GameConfig config)
+            throws SQLException {
+<span class="fc" id="L265">        String sql = &quot;&quot;&quot;</span>
+                INSERT INTO Partida (
+                    partida_id, codigo_sala, modalidad, max_jugadores, num_barajas,
+                    incluir_jokers, politica_valor, politica_ciclo, limite_eliminacion,
+                    limite_cierre_apuntado, estado
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                &quot;&quot;&quot;;
+<span class="fc" id="L272">        try (PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L273">            ps.setString(1, matchId);</span>
+<span class="fc" id="L274">            ps.setString(2, roomCode);</span>
+<span class="fc" id="L275">            ps.setString(3, config.getGameMode().name());</span>
+<span class="fc" id="L276">            ps.setInt(4, config.getMaxPlayers());</span>
+<span class="fc" id="L277">            ps.setInt(5, config.getDeckCount());</span>
+<span class="pc bpc" id="L278" title="1 of 2 branches missed.">            ps.setInt(6, config.isIncludeJokers() ? 1 : 0);</span>
+<span class="fc" id="L279">            ps.setString(7, config.getCardValuePolicy().name());</span>
+<span class="fc" id="L280">            ps.setString(8, config.getCyclePolicy().name());</span>
+<span class="fc" id="L281">            ps.setInt(9, config.getEliminationLimit().getPoints());</span>
+<span class="fc" id="L282">            ps.setInt(10, config.getApuntadoCloseLimit());</span>
+<span class="fc" id="L283">            ps.setString(11, MatchStatus.ESPERANDO.name());</span>
+<span class="fc" id="L284">            ps.executeUpdate();</span>
+        }
+<span class="fc" id="L286">    }</span>
+
+    private void insertParticipant(Connection conn, String matchId, Player player) throws SQLException {
+<span class="fc" id="L289">        String sql = &quot;&quot;&quot;</span>
+                INSERT INTO ParticipantePartida (
+                    partida_id, jugador_id, asiento, puntaje_acumulado, estado, conectado, es_anfitrion
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                &quot;&quot;&quot;;
+<span class="fc" id="L294">        try (PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L295">            ps.setString(1, matchId);</span>
+<span class="fc" id="L296">            ps.setString(2, player.getPlayerId());</span>
+<span class="fc" id="L297">            ps.setInt(3, player.getSeatIndex());</span>
+<span class="fc" id="L298">            ps.setInt(4, player.getAccumulatedScore());</span>
+<span class="fc" id="L299">            ps.setString(5, player.getStatus().name());</span>
+<span class="pc bpc" id="L300" title="1 of 2 branches missed.">            ps.setInt(6, player.isConnected() ? 1 : 0);</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">            ps.setInt(7, player.isHost() ? 1 : 0);</span>
+<span class="fc" id="L302">            ps.executeUpdate();</span>
+        }
+<span class="fc" id="L304">    }</span>
+
+    private List&lt;Player&gt; loadParticipants(Connection conn, String matchId) throws SQLException {
+<span class="fc" id="L307">        String sql = &quot;&quot;&quot;</span>
+                SELECT j.jugador_id, j.nombre, j.token_sesion,
+                       pp.asiento, pp.puntaje_acumulado, pp.estado, pp.conectado, pp.es_anfitrion
+                FROM ParticipantePartida pp
+                JOIN Jugador j ON j.jugador_id = pp.jugador_id
+                WHERE pp.partida_id = ?
+                ORDER BY pp.asiento ASC
+                &quot;&quot;&quot;;
+<span class="fc" id="L315">        List&lt;Player&gt; players = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L316">        try (PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L317">            ps.setString(1, matchId);</span>
+<span class="fc" id="L318">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">                while (rs.next()) {</span>
+<span class="fc" id="L320">                    players.add(mapPlayer(rs));</span>
+                }
+            }
+        }
+<span class="fc" id="L324">        return players;</span>
+    }
+
+    private Optional&lt;Player&gt; querySinglePlayer(String sql, String param1, String param2) {
+<span class="fc" id="L328">        try (Connection conn = database.openConnection();</span>
+<span class="fc" id="L329">             PreparedStatement ps = conn.prepareStatement(sql)) {</span>
+<span class="fc" id="L330">            ps.setString(1, param1);</span>
+<span class="fc" id="L331">            ps.setString(2, param2);</span>
+<span class="fc" id="L332">            try (ResultSet rs = ps.executeQuery()) {</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">                if (!rs.next()) {</span>
+<span class="fc" id="L334">                    return Optional.empty();</span>
+                }
+<span class="fc" id="L336">                return Optional.of(mapPlayer(rs));</span>
+<span class="pc bpc" id="L337" title="1 of 2 branches missed.">            }</span>
+<span class="pc bpc" id="L338" title="2 of 4 branches missed.">        } catch (SQLException ex) {</span>
+<span class="nc" id="L339">            throw new IllegalStateException(&quot;Error consultando jugador en SQLite&quot;, ex);</span>
+        }
+    }
+
+    private GameConfig mapConfig(ResultSet rs) throws SQLException {
+<span class="fc" id="L344">        return new GameConfig(</span>
+<span class="fc" id="L345">                GameMode.valueOf(rs.getString(&quot;modalidad&quot;)),</span>
+<span class="fc" id="L346">                rs.getInt(&quot;max_jugadores&quot;),</span>
+<span class="fc" id="L347">                rs.getInt(&quot;num_barajas&quot;),</span>
+<span class="pc bpc" id="L348" title="1 of 2 branches missed.">                rs.getInt(&quot;incluir_jokers&quot;) == 1,</span>
+<span class="fc" id="L349">                CardValuePolicy.valueOf(rs.getString(&quot;politica_valor&quot;)),</span>
+<span class="fc" id="L350">                CyclePolicy.valueOf(rs.getString(&quot;politica_ciclo&quot;)),</span>
+<span class="fc" id="L351">                EliminationLimit.fromPoints(rs.getInt(&quot;limite_eliminacion&quot;)),</span>
+<span class="fc" id="L352">                rs.getInt(&quot;limite_cierre_apuntado&quot;)</span>
+        );
+    }
+
+    private Player mapPlayer(ResultSet rs) throws SQLException {
+<span class="fc" id="L357">        return new Player(</span>
+<span class="fc" id="L358">                rs.getString(&quot;jugador_id&quot;),</span>
+<span class="fc" id="L359">                rs.getString(&quot;nombre&quot;),</span>
+<span class="fc" id="L360">                rs.getString(&quot;token_sesion&quot;),</span>
+<span class="fc" id="L361">                rs.getInt(&quot;asiento&quot;),</span>
+<span class="fc" id="L362">                rs.getInt(&quot;puntaje_acumulado&quot;),</span>
+<span class="fc" id="L363">                ParticipantStatus.valueOf(rs.getString(&quot;estado&quot;)),</span>
+<span class="fc bfc" id="L364" title="All 2 branches covered.">                rs.getInt(&quot;conectado&quot;) == 1,</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">                rs.getInt(&quot;es_anfitrion&quot;) == 1</span>
+        );
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

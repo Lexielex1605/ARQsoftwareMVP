@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PlayerSessionManager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.player.service</a> &gt; <span class="el_source">PlayerSessionManager.java</span></div><h1>PlayerSessionManager.java</h1><pre class="source lang-java linenums">package app.player.service;
+
+import app.core.GameConfig;
+import app.player.JoinResult;
+import app.player.MatchStatus;
+import app.player.ParticipantStatus;
+import app.player.Player;
+import app.player.RoomSession;
+
+import java.security.SecureRandom;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Random;
+import java.util.UUID;
+
+/**
+ * Implementación del servicio de sesiones de jugador y gestión de salas.
+ * Genera códigos alfanuméricos de 6 dígitos, valida reglas de capacidad/barajas y soporta reconexión.
+ */
+public final class PlayerSessionManager implements IPlayerService {
+
+    public static final int ROOM_CODE_LENGTH = 6;
+    private static final String ROOM_CODE_ALPHABET = &quot;ABCDEFGHJKLMNPQRSTUVWXYZ23456789&quot;;
+    private static final int MAX_CODE_GENERATION_ATTEMPTS = 20;
+
+    private final IPlayerRepository repository;
+    private final Random random;
+
+    public PlayerSessionManager(IPlayerRepository repository) {
+<span class="fc" id="L31">        this(repository, new SecureRandom());</span>
+<span class="fc" id="L32">    }</span>
+
+<span class="fc" id="L34">    public PlayerSessionManager(IPlayerRepository repository, Random random) {</span>
+<span class="fc" id="L35">        this.repository = Objects.requireNonNull(repository, &quot;El repositorio de jugadores no puede ser nulo&quot;);</span>
+<span class="fc" id="L36">        this.random = Objects.requireNonNull(random, &quot;El generador aleatorio no puede ser nulo&quot;);</span>
+<span class="fc" id="L37">    }</span>
+
+    @Override
+    public JoinResult createRoom(String hostName, GameConfig config) {
+<span class="fc" id="L41">        String cleanName = requireNonBlank(hostName, &quot;El nombre del anfitrión no puede estar vacío&quot;);</span>
+<span class="fc" id="L42">        Objects.requireNonNull(config, &quot;La configuración no puede ser nula&quot;);</span>
+<span class="fc" id="L43">        config.validate();</span>
+
+<span class="fc" id="L45">        String matchId = UUID.randomUUID().toString();</span>
+<span class="fc" id="L46">        String roomCode = generateUniqueRoomCode();</span>
+<span class="fc" id="L47">        Player host = new Player(</span>
+<span class="fc" id="L48">                UUID.randomUUID().toString(),</span>
+                cleanName,
+<span class="fc" id="L50">                UUID.randomUUID().toString(),</span>
+                0,
+                0,
+                ParticipantStatus.ACTIVO,
+                true,
+                true
+        );
+
+<span class="fc" id="L58">        repository.createMatchWithHost(matchId, roomCode, config, host);</span>
+<span class="fc" id="L59">        return new JoinResult(matchId, roomCode, host, config);</span>
+    }
+
+    @Override
+    public JoinResult joinRoom(String roomCode, String playerName) {
+<span class="fc" id="L64">        String normalizedCode = normalizeRoomCode(roomCode);</span>
+<span class="fc" id="L65">        String cleanName = requireNonBlank(playerName, &quot;El nombre del jugador no puede estar vacío&quot;);</span>
+<span class="fc" id="L66">        RoomSession room = getRoom(normalizedCode);</span>
+
+<span class="pc bpc" id="L68" title="1 of 2 branches missed.">        if (room.status() != MatchStatus.ESPERANDO) {</span>
+<span class="nc" id="L69">            throw new IllegalStateException(&quot;La partida en la sala &quot; + normalizedCode + &quot; ya inició o finalizó&quot;);</span>
+        }
+<span class="fc" id="L71">        boolean duplicateName = room.players().stream()</span>
+<span class="fc" id="L72">                .anyMatch(existing -&gt; existing.getName().equalsIgnoreCase(cleanName));</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">        if (duplicateName) {</span>
+<span class="fc" id="L74">            throw new IllegalArgumentException(</span>
+                    &quot;Ya existe un jugador con el nombre '&quot; + cleanName + &quot;' en la sala &quot; + normalizedCode);
+        }
+<span class="fc" id="L77">        long activeCount = room.players().stream().filter(Player::isActive).count();</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        if (activeCount &gt;= room.config().getMaxPlayers()) {</span>
+<span class="fc" id="L79">            throw new IllegalStateException(</span>
+<span class="fc" id="L80">                    &quot;La sala &quot; + normalizedCode + &quot; alcanzó su máximo de &quot; + room.config().getMaxPlayers() + &quot; jugadores&quot;);</span>
+        }
+
+<span class="fc" id="L83">        int nextSeat = room.players().size();</span>
+<span class="fc" id="L84">        Player participant = new Player(</span>
+<span class="fc" id="L85">                UUID.randomUUID().toString(),</span>
+                cleanName,
+<span class="fc" id="L87">                UUID.randomUUID().toString(),</span>
+                nextSeat,
+                0,
+                ParticipantStatus.ACTIVO,
+                true,
+                false
+        );
+
+<span class="fc" id="L95">        repository.addParticipant(room.matchId(), participant);</span>
+<span class="fc" id="L96">        return new JoinResult(room.matchId(), room.roomCode(), participant, room.config());</span>
+    }
+
+    @Override
+    public Player reconnect(String roomCode, String sessionToken) {
+<span class="fc" id="L101">        String normalizedCode = normalizeRoomCode(roomCode);</span>
+<span class="fc" id="L102">        String cleanToken = requireNonBlank(sessionToken, &quot;El token de sesión no puede estar vacío&quot;);</span>
+<span class="fc" id="L103">        RoomSession room = getRoom(normalizedCode);</span>
+
+<span class="fc" id="L105">        Player player = repository.findPlayerBySessionToken(normalizedCode, cleanToken)</span>
+<span class="fc" id="L106">                .orElseThrow(() -&gt; new IllegalArgumentException(</span>
+                        &quot;Token de sesión inválido para la sala &quot; + normalizedCode));
+<span class="fc" id="L108">        verifyNotAbandoned(player);</span>
+
+<span class="fc" id="L110">        repository.updateConnectionStatus(room.matchId(), player.getPlayerId(), true);</span>
+<span class="fc" id="L111">        return repository.findPlayerById(normalizedCode, player.getPlayerId()).orElse(player);</span>
+    }
+
+    @Override
+    public Player reconnectByPlayerId(String roomCode, String playerId) {
+<span class="fc" id="L116">        String normalizedCode = normalizeRoomCode(roomCode);</span>
+<span class="fc" id="L117">        String cleanPlayerId = requireNonBlank(playerId, &quot;El playerId no puede estar vacío&quot;);</span>
+<span class="fc" id="L118">        RoomSession room = getRoom(normalizedCode);</span>
+
+<span class="fc" id="L120">        Player player = repository.findPlayerById(normalizedCode, cleanPlayerId)</span>
+<span class="pc" id="L121">                .orElseThrow(() -&gt; new IllegalArgumentException(</span>
+                        &quot;Jugador no pertenece a la sala &quot; + normalizedCode + &quot;: &quot; + cleanPlayerId));
+<span class="nc" id="L123">        verifyNotAbandoned(player);</span>
+
+<span class="nc" id="L125">        repository.updateConnectionStatus(room.matchId(), player.getPlayerId(), true);</span>
+<span class="nc" id="L126">        return repository.findPlayerById(normalizedCode, player.getPlayerId()).orElse(player);</span>
+    }
+
+    @Override
+    public void disconnect(String roomCode, String playerId) {
+<span class="fc" id="L131">        String normalizedCode = normalizeRoomCode(roomCode);</span>
+<span class="fc" id="L132">        RoomSession room = getRoom(normalizedCode);</span>
+<span class="fc" id="L133">        repository.updateConnectionStatus(room.matchId(), playerId, false);</span>
+<span class="fc" id="L134">    }</span>
+
+    @Override
+    public Player abandonRoom(String roomCode, String playerId) {
+<span class="fc" id="L138">        String normalizedCode = normalizeRoomCode(roomCode);</span>
+<span class="fc" id="L139">        String cleanPlayerId = requireNonBlank(playerId, &quot;El playerId no puede estar vacío&quot;);</span>
+<span class="fc" id="L140">        RoomSession room = getRoom(normalizedCode);</span>
+
+<span class="fc" id="L142">        Player leaving = room.players().stream()</span>
+<span class="fc" id="L143">                .filter(p -&gt; p.getPlayerId().equals(cleanPlayerId))</span>
+<span class="fc" id="L144">                .findFirst()</span>
+<span class="pc" id="L145">                .orElseThrow(() -&gt; new IllegalArgumentException(</span>
+                        &quot;Jugador no pertenece a la sala &quot; + normalizedCode + &quot;: &quot; + cleanPlayerId));
+
+<span class="fc" id="L148">        String newHostId = null;</span>
+<span class="fc bfc" id="L149" title="All 2 branches covered.">        if (leaving.isHost()) {</span>
+<span class="fc" id="L150">            newHostId = room.players().stream()</span>
+<span class="fc bfc" id="L151" title="All 4 branches covered.">                    .filter(p -&gt; !p.getPlayerId().equals(cleanPlayerId) &amp;&amp; p.isActive())</span>
+<span class="fc" id="L152">                    .map(Player::getPlayerId)</span>
+<span class="fc" id="L153">                    .findFirst()</span>
+<span class="fc" id="L154">                    .orElse(null);</span>
+        }
+
+<span class="fc" id="L157">        repository.markParticipantAbandoned(room.matchId(), cleanPlayerId, newHostId);</span>
+<span class="fc" id="L158">        return repository.findPlayerById(normalizedCode, cleanPlayerId).orElse(leaving);</span>
+    }
+
+    private static void verifyNotAbandoned(Player player) {
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        if (player.isAbandoned()) {</span>
+<span class="fc" id="L163">            throw new IllegalStateException(&quot;Abandonaste esta partida y no puedes volver a unirte&quot;);</span>
+        }
+<span class="fc" id="L165">    }</span>
+
+    @Override
+    public RoomSession getRoom(String roomCode) {
+<span class="fc" id="L169">        String normalizedCode = normalizeRoomCode(roomCode);</span>
+<span class="fc" id="L170">        return repository.findRoomByCode(normalizedCode)</span>
+<span class="pc" id="L171">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Sala no encontrada: &quot; + normalizedCode));</span>
+    }
+
+    @Override
+    public void updateConfig(String roomCode, String requesterPlayerId, GameConfig newConfig) {
+<span class="nc" id="L176">        Objects.requireNonNull(newConfig, &quot;La nueva configuración no puede ser nula&quot;);</span>
+<span class="nc" id="L177">        RoomSession room = getRoom(roomCode);</span>
+<span class="nc" id="L178">        validateHostUpdate(room, requesterPlayerId, newConfig);</span>
+<span class="nc" id="L179">        repository.updateRoomConfig(room.matchId(), newConfig);</span>
+<span class="nc" id="L180">    }</span>
+
+    @Override
+    public void validateCanStart(String roomCode) {
+<span class="fc" id="L184">        RoomSession room = getRoom(roomCode);</span>
+<span class="pc bpc" id="L185" title="1 of 2 branches missed.">        if (room.status() != MatchStatus.ESPERANDO) {</span>
+<span class="nc" id="L186">            throw new IllegalStateException(&quot;La partida ya no está en estado ESPERANDO&quot;);</span>
+        }
+<span class="fc" id="L188">        int activeCount = (int) room.players().stream().filter(Player::isActive).count();</span>
+<span class="fc" id="L189">        room.config().validateForPlayers(activeCount);</span>
+<span class="fc" id="L190">    }</span>
+
+    @Override
+    public void markMatchStarted(String roomCode) {
+<span class="fc" id="L194">        RoomSession room = getRoom(roomCode);</span>
+<span class="fc" id="L195">        repository.updateMatchStatus(room.matchId(), MatchStatus.EN_CURSO, null);</span>
+<span class="fc" id="L196">    }</span>
+
+    @Override
+    public void markMatchFinished(String roomCode, String winnerId) {
+<span class="fc" id="L200">        RoomSession room = getRoom(roomCode);</span>
+<span class="fc" id="L201">        repository.updateMatchStatus(room.matchId(), MatchStatus.FINALIZADA, winnerId);</span>
+<span class="fc" id="L202">    }</span>
+
+    @Override
+    public void markPlayerEliminated(String roomCode, String playerId) {
+<span class="fc" id="L206">        RoomSession room = getRoom(roomCode);</span>
+<span class="fc" id="L207">        repository.updateParticipantStatus(room.matchId(), playerId, ParticipantStatus.ELIMINADO);</span>
+<span class="fc" id="L208">    }</span>
+
+    @Override
+    public List&lt;Player&gt; getActivePlayers(String roomCode) {
+<span class="fc" id="L212">        return getRoom(roomCode).players().stream()</span>
+<span class="fc" id="L213">                .filter(Player::isActive)</span>
+<span class="fc" id="L214">                .toList();</span>
+    }
+
+    private void validateHostUpdate(RoomSession room, String requesterPlayerId, GameConfig newConfig) {
+<span class="nc bnc" id="L218" title="All 2 branches missed.">        if (room.status() != MatchStatus.ESPERANDO) {</span>
+<span class="nc" id="L219">            throw new IllegalStateException(&quot;Solo se puede modificar la configuración antes de iniciar la partida&quot;);</span>
+        }
+<span class="nc" id="L221">        boolean isHost = room.players().stream()</span>
+<span class="nc bnc" id="L222" title="All 4 branches missed.">                .anyMatch(p -&gt; p.getPlayerId().equals(requesterPlayerId) &amp;&amp; p.isHost());</span>
+<span class="nc bnc" id="L223" title="All 2 branches missed.">        if (!isHost) {</span>
+<span class="nc" id="L224">            throw new IllegalStateException(&quot;Solo el anfitrión puede modificar la configuración de la sala&quot;);</span>
+        }
+<span class="nc" id="L226">        newConfig.validate();</span>
+<span class="nc bnc" id="L227" title="All 2 branches missed.">        if (newConfig.getMaxPlayers() &lt; room.players().size()) {</span>
+<span class="nc" id="L228">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L229">                    &quot;El máximo de jugadores no puede ser menor a los ya unidos (&quot; + room.players().size() + &quot;)&quot;);</span>
+        }
+<span class="nc" id="L231">    }</span>
+
+    private String generateUniqueRoomCode() {
+<span class="pc bpc" id="L234" title="1 of 2 branches missed.">        for (int attempt = 0; attempt &lt; MAX_CODE_GENERATION_ATTEMPTS; attempt++) {</span>
+<span class="fc" id="L235">            String candidate = randomCode();</span>
+<span class="pc bpc" id="L236" title="1 of 2 branches missed.">            if (!repository.roomCodeExists(candidate)) {</span>
+<span class="fc" id="L237">                return candidate;</span>
+            }
+        }
+<span class="nc" id="L240">        throw new IllegalStateException(&quot;No fue posible generar un código de sala único&quot;);</span>
+    }
+
+    private String randomCode() {
+<span class="fc" id="L244">        StringBuilder code = new StringBuilder(ROOM_CODE_LENGTH);</span>
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        for (int i = 0; i &lt; ROOM_CODE_LENGTH; i++) {</span>
+<span class="fc" id="L246">            code.append(ROOM_CODE_ALPHABET.charAt(random.nextInt(ROOM_CODE_ALPHABET.length())));</span>
+        }
+<span class="fc" id="L248">        return code.toString();</span>
+    }
+
+    private static String normalizeRoomCode(String roomCode) {
+<span class="fc" id="L252">        String clean = requireNonBlank(roomCode, &quot;El código de sala no puede estar vacío&quot;).toUpperCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L253" title="1 of 2 branches missed.">        if (clean.length() != ROOM_CODE_LENGTH) {</span>
+<span class="nc" id="L254">            throw new IllegalArgumentException(&quot;El código de sala debe tener 6 caracteres, recibido: &quot; + clean);</span>
+        }
+<span class="fc" id="L256">        return clean;</span>
+    }
+
+    private static String requireNonBlank(String value, String message) {
+<span class="fc" id="L260">        Objects.requireNonNull(value, message);</span>
+<span class="pc bpc" id="L261" title="1 of 2 branches missed.">        if (value.isBlank()) {</span>
+<span class="nc" id="L262">            throw new IllegalArgumentException(message);</span>
+        }
+<span class="fc" id="L264">        return value.trim();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

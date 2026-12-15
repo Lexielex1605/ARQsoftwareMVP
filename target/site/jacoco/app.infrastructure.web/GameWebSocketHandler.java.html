@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GameWebSocketHandler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.infrastructure.web</a> &gt; <span class="el_source">GameWebSocketHandler.java</span></div><h1>GameWebSocketHandler.java</h1><pre class="source lang-java linenums">package app.infrastructure.web;
+
+import app.core.GameMode;
+import app.gameplay.orchestrator.IGameController;
+import app.gameplay.orchestrator.LeaveResult;
+import app.gameplay.orchestrator.PlayerGameView;
+import app.gameplay.orchestrator.RoundSummary;
+import app.gameplay.orchestrator.SessionTicket;
+import app.infrastructure.web.dto.WsInboundMessage;
+import app.infrastructure.web.dto.WsOutboundMessage;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.javalin.Javalin;
+import io.javalin.websocket.WsCloseContext;
+import io.javalin.websocket.WsConnectContext;
+import io.javalin.websocket.WsContext;
+import io.javalin.websocket.WsErrorContext;
+import io.javalin.websocket.WsMessageContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+
+/**
+ * Adaptador WebSocket (/ws/{roomCode}) que traduce eventos JSON hacia IGameController
+ * y difunde vistas filtradas (GAME_STATE) a cada jugador conectado (RG-01).
+ */
+public final class GameWebSocketHandler {
+
+<span class="fc" id="L34">    private static final Logger LOGGER = LoggerFactory.getLogger(GameWebSocketHandler.class);</span>
+
+    private final IGameController gameController;
+    private final ObjectMapper objectMapper;
+<span class="fc" id="L38">    private final Map&lt;String, Map&lt;String, WsContext&gt;&gt; roomSessions = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L39">    private final Map&lt;String, BoundSession&gt; sessionIndex = new ConcurrentHashMap&lt;&gt;();</span>
+    private final Map&lt;String, BiConsumer&lt;WsMessageContext, WsInboundMessage&gt;&gt; eventHandlers;
+
+<span class="fc" id="L42">    public GameWebSocketHandler(IGameController gameController, ObjectMapper objectMapper) {</span>
+<span class="fc" id="L43">        this.gameController = Objects.requireNonNull(gameController, &quot;gameController no puede ser nulo&quot;);</span>
+<span class="fc" id="L44">        this.objectMapper = Objects.requireNonNull(objectMapper, &quot;objectMapper no puede ser nulo&quot;);</span>
+<span class="fc" id="L45">        this.eventHandlers = buildEventHandlers();</span>
+<span class="fc" id="L46">    }</span>
+
+    public void registerRoutes(Javalin app) {
+<span class="fc" id="L49">        app.ws(&quot;/ws/{roomCode}&quot;, ws -&gt; {</span>
+<span class="fc" id="L50">            ws.onConnect(this::onConnect);</span>
+<span class="fc" id="L51">            ws.onMessage(this::onMessage);</span>
+<span class="fc" id="L52">            ws.onClose(this::onClose);</span>
+<span class="fc" id="L53">            ws.onError(this::onError);</span>
+<span class="fc" id="L54">        });</span>
+<span class="fc" id="L55">    }</span>
+
+    private Map&lt;String, BiConsumer&lt;WsMessageContext, WsInboundMessage&gt;&gt; buildEventHandlers() {
+<span class="fc" id="L58">        return Map.of(</span>
+                &quot;JOIN&quot;, this::handleJoin,
+                &quot;RECONNECT&quot;, this::handleReconnect,
+                &quot;START_GAME&quot;, this::handleStartGame,
+                &quot;DRAW_DECK&quot;, this::handleDrawDeck,
+                &quot;DRAW_DISCARD&quot;, this::handleDrawDiscard,
+                &quot;DISCARD&quot;, this::handleDiscard,
+                &quot;DECLARE_CLOSE&quot;, this::handleDeclareClose,
+                &quot;LEAVE_ROOM&quot;, this::handleLeaveRoom,
+                &quot;SYNC_STATE&quot;, this::handleSyncState
+        );
+    }
+
+    private void onConnect(WsConnectContext ctx) {
+<span class="fc" id="L72">        ctx.enableAutomaticPings();</span>
+<span class="fc" id="L73">        LOGGER.debug(&quot;WS conectado a sala {} (sessionId={})&quot;, normalizeRoomCode(ctx), ctx.sessionId());</span>
+<span class="fc" id="L74">    }</span>
+
+    private void onMessage(WsMessageContext ctx) {
+        try {
+<span class="fc" id="L78">            WsInboundMessage message = objectMapper.readValue(ctx.message(), WsInboundMessage.class);</span>
+<span class="fc" id="L79">            dispatchMessage(ctx, message);</span>
+<span class="nc" id="L80">        } catch (JsonProcessingException ex) {</span>
+<span class="nc" id="L81">            send(ctx, WsOutboundMessage.error(&quot;Mensaje JSON inválido&quot;));</span>
+<span class="fc" id="L82">        } catch (IllegalArgumentException | IllegalStateException ex) {</span>
+<span class="fc" id="L83">            send(ctx, WsOutboundMessage.error(ex.getMessage()));</span>
+<span class="nc" id="L84">        } catch (RuntimeException ex) {</span>
+<span class="nc" id="L85">            LOGGER.warn(&quot;Error procesando evento WebSocket: {}&quot;, ex.getMessage());</span>
+<span class="nc" id="L86">            send(ctx, WsOutboundMessage.error(&quot;Error interno procesando la acción&quot;));</span>
+<span class="pc" id="L87">        }</span>
+<span class="fc" id="L88">    }</span>
+
+    private void onClose(WsCloseContext ctx) {
+<span class="fc" id="L91">        BoundSession bound = sessionIndex.remove(ctx.sessionId());</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (bound == null) {</span>
+<span class="fc" id="L93">            return;</span>
+        }
+<span class="fc" id="L95">        Map&lt;String, WsContext&gt; playersInRoom = roomSessions.get(bound.roomCode());</span>
+<span class="pc bpc" id="L96" title="2 of 4 branches missed.">        if (playersInRoom != null &amp;&amp; playersInRoom.remove(bound.playerId(), ctx)) {</span>
+<span class="fc" id="L97">            disconnectQuietly(bound.roomCode(), bound.playerId());</span>
+<span class="fc" id="L98">            broadcastRoomState(bound.roomCode());</span>
+        }
+<span class="fc" id="L100">    }</span>
+
+    private void onError(WsErrorContext ctx) {
+<span class="fc" id="L103">        LOGGER.debug(&quot;Error de socket en sessionId={}: {}&quot;,</span>
+<span class="pc bpc" id="L104" title="1 of 2 branches missed.">                ctx.sessionId(), ctx.error() != null ? ctx.error().getMessage() : &quot;desconocido&quot;);</span>
+<span class="fc" id="L105">    }</span>
+
+    private void dispatchMessage(WsMessageContext ctx, WsInboundMessage message) {
+<span class="pc bpc" id="L108" title="3 of 6 branches missed.">        if (message == null || message.type() == null || message.type().isBlank()) {</span>
+<span class="nc" id="L109">            send(ctx, WsOutboundMessage.error(&quot;El campo 'type' es obligatorio&quot;));</span>
+<span class="nc" id="L110">            return;</span>
+        }
+<span class="fc" id="L112">        String eventType = message.type().trim().toUpperCase(Locale.ROOT);</span>
+<span class="fc" id="L113">        BiConsumer&lt;WsMessageContext, WsInboundMessage&gt; handler = eventHandlers.get(eventType);</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        if (handler == null) {</span>
+<span class="fc" id="L115">            send(ctx, WsOutboundMessage.error(&quot;Evento WebSocket no soportado: &quot; + eventType));</span>
+<span class="fc" id="L116">            return;</span>
+        }
+<span class="fc" id="L118">        handler.accept(ctx, message);</span>
+<span class="fc" id="L119">    }</span>
+
+    private void handleJoin(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L122">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="pc bpc" id="L123" title="1 of 2 branches missed.">        SessionTicket ticket = hasText(msg.playerId())</span>
+<span class="fc" id="L124">                ? gameController.reconnectSession(roomCode, msg.sessionToken(), msg.playerId())</span>
+<span class="pc" id="L125">                : gameController.joinRoomSession(roomCode, msg.playerName());</span>
+<span class="fc" id="L126">        bindSession(ctx, roomCode, ticket.playerId());</span>
+<span class="fc" id="L127">        send(ctx, WsOutboundMessage.of(&quot;JOINED&quot;, ticket));</span>
+<span class="fc" id="L128">        broadcastRoomState(roomCode);</span>
+<span class="fc" id="L129">    }</span>
+
+    private void handleReconnect(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L132">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="fc" id="L133">        SessionTicket ticket = gameController.reconnectSession(roomCode, msg.sessionToken(), msg.playerId());</span>
+<span class="fc" id="L134">        bindSession(ctx, roomCode, ticket.playerId());</span>
+<span class="fc" id="L135">        send(ctx, WsOutboundMessage.of(&quot;RECONNECTED&quot;, ticket));</span>
+<span class="fc" id="L136">        broadcastRoomState(roomCode);</span>
+<span class="fc" id="L137">    }</span>
+
+    private void handleStartGame(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L140">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="fc" id="L141">        String playerId = resolvePlayerId(ctx, msg);</span>
+<span class="fc" id="L142">        gameController.startGame(roomCode, playerId);</span>
+<span class="fc" id="L143">        broadcastRoomState(roomCode);</span>
+<span class="fc" id="L144">    }</span>
+
+    private void handleDrawDeck(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L147">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="fc" id="L148">        String playerId = resolvePlayerId(ctx, msg);</span>
+<span class="fc" id="L149">        gameController.drawFromDeck(roomCode, playerId);</span>
+<span class="fc" id="L150">        broadcastRoomState(roomCode);</span>
+<span class="fc" id="L151">    }</span>
+
+    private void handleDrawDiscard(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L154">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="fc" id="L155">        String playerId = resolvePlayerId(ctx, msg);</span>
+<span class="fc" id="L156">        gameController.drawFromDiscard(roomCode, playerId);</span>
+<span class="fc" id="L157">        broadcastRoomState(roomCode);</span>
+<span class="fc" id="L158">    }</span>
+
+    private void handleDiscard(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L161">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="fc" id="L162">        String playerId = resolvePlayerId(ctx, msg);</span>
+<span class="fc" id="L163">        gameController.discard(roomCode, playerId, msg.cardId());</span>
+<span class="fc" id="L164">        broadcastRoomState(roomCode);</span>
+<span class="fc" id="L165">    }</span>
+
+    private void handleDeclareClose(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L168">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="fc" id="L169">        String playerId = resolvePlayerId(ctx, msg);</span>
+<span class="fc" id="L170">        GameMode closeMode = parseCloseMode(msg.closeMode());</span>
+<span class="fc" id="L171">        RoundSummary summary = gameController.declareClose(roomCode, playerId, msg.cardId(), closeMode);</span>
+<span class="fc" id="L172">        broadcastRawEvent(roomCode, WsOutboundMessage.of(&quot;ROUND_CLOSED&quot;, summary));</span>
+<span class="fc" id="L173">        broadcastRoomState(roomCode);</span>
+<span class="fc" id="L174">    }</span>
+
+    private static GameMode parseCloseMode(String rawCloseMode) {
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        if (!hasText(rawCloseMode)) {</span>
+<span class="fc" id="L178">            return null;</span>
+        }
+<span class="fc" id="L180">        String normalized = rawCloseMode.trim().toUpperCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L181" title="1 of 4 branches missed.">        if (&quot;REGULAR&quot;.equals(normalized) || &quot;CLASICA&quot;.equals(normalized)) {</span>
+<span class="fc" id="L182">            return GameMode.CLASSIC;</span>
+        }
+        try {
+<span class="fc" id="L185">            return GameMode.valueOf(normalized);</span>
+<span class="nc" id="L186">        } catch (IllegalArgumentException ex) {</span>
+<span class="nc" id="L187">            throw new IllegalArgumentException(</span>
+                    &quot;Modalidad de cierre no válida: &quot; + rawCloseMode + &quot;. Usa CLASSIC (Regular) o APUNTADO&quot;);
+        }
+    }
+
+    private void handleLeaveRoom(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L193">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="fc" id="L194">        String playerId = resolvePlayerId(ctx, msg);</span>
+<span class="fc" id="L195">        LeaveResult result = gameController.leaveRoom(roomCode, playerId);</span>
+<span class="fc" id="L196">        unbindSession(ctx, roomCode, playerId);</span>
+<span class="fc" id="L197">        send(ctx, WsOutboundMessage.of(&quot;LEFT_ROOM&quot;, result));</span>
+<span class="fc" id="L198">        notifyPlayerLeft(result);</span>
+<span class="fc" id="L199">    }</span>
+
+    public void notifyPlayerLeft(LeaveResult result) {
+<span class="fc" id="L202">        Map&lt;String, WsContext&gt; players = roomSessions.get(result.roomCode());</span>
+<span class="pc bpc" id="L203" title="1 of 2 branches missed.">        if (players != null) {</span>
+<span class="fc" id="L204">            players.remove(result.leftPlayerId());</span>
+        }
+<span class="fc" id="L206">        broadcastRawEvent(result.roomCode(), WsOutboundMessage.of(&quot;PLAYER_LEFT&quot;, result));</span>
+<span class="fc" id="L207">        broadcastRoomState(result.roomCode());</span>
+<span class="fc" id="L208">    }</span>
+
+    private void unbindSession(WsContext ctx, String roomCode, String playerId) {
+<span class="fc" id="L211">        sessionIndex.remove(ctx.sessionId());</span>
+<span class="fc" id="L212">        Map&lt;String, WsContext&gt; players = roomSessions.get(roomCode);</span>
+<span class="pc bpc" id="L213" title="1 of 2 branches missed.">        if (players != null) {</span>
+<span class="fc" id="L214">            players.remove(playerId, ctx);</span>
+        }
+<span class="fc" id="L216">    }</span>
+
+    private void handleSyncState(WsMessageContext ctx, WsInboundMessage msg) {
+<span class="nc" id="L219">        String roomCode = normalizeRoomCode(ctx);</span>
+<span class="nc" id="L220">        String playerId = resolvePlayerId(ctx, msg);</span>
+<span class="nc" id="L221">        PlayerGameView view = gameController.getPlayerView(roomCode, playerId);</span>
+<span class="nc" id="L222">        send(ctx, WsOutboundMessage.of(&quot;GAME_STATE&quot;, view));</span>
+<span class="nc" id="L223">    }</span>
+
+    private void bindSession(WsContext ctx, String roomCode, String playerId) {
+<span class="fc" id="L226">        roomSessions.computeIfAbsent(roomCode, key -&gt; new ConcurrentHashMap&lt;&gt;()).put(playerId, ctx);</span>
+<span class="fc" id="L227">        sessionIndex.put(ctx.sessionId(), new BoundSession(roomCode, playerId));</span>
+<span class="fc" id="L228">    }</span>
+
+    private String resolvePlayerId(WsContext ctx, WsInboundMessage msg) {
+<span class="fc" id="L231">        BoundSession bound = sessionIndex.get(ctx.sessionId());</span>
+<span class="pc bpc" id="L232" title="1 of 2 branches missed.">        if (bound != null) {</span>
+<span class="fc" id="L233">            return bound.playerId();</span>
+        }
+<span class="nc bnc" id="L235" title="All 2 branches missed.">        if (hasText(msg.playerId())) {</span>
+<span class="nc" id="L236">            return msg.playerId().trim();</span>
+        }
+<span class="nc" id="L238">        throw new IllegalStateException(&quot;Debe autenticarse en la sala con JOIN o RECONNECT primero&quot;);</span>
+    }
+
+    private void broadcastRoomState(String roomCode) {
+<span class="fc" id="L242">        Map&lt;String, WsContext&gt; players = roomSessions.get(roomCode);</span>
+<span class="pc bpc" id="L243" title="1 of 4 branches missed.">        if (players == null || players.isEmpty()) {</span>
+<span class="fc" id="L244">            return;</span>
+        }
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        for (Map.Entry&lt;String, WsContext&gt; entry : players.entrySet()) {</span>
+<span class="fc" id="L247">            WsContext client = entry.getValue();</span>
+<span class="pc bpc" id="L248" title="1 of 2 branches missed.">            if (isOpen(client)) {</span>
+<span class="fc" id="L249">                PlayerGameView personalizedView = gameController.getPlayerView(roomCode, entry.getKey());</span>
+<span class="fc" id="L250">                send(client, WsOutboundMessage.of(&quot;GAME_STATE&quot;, personalizedView));</span>
+            }
+<span class="fc" id="L252">        }</span>
+<span class="fc" id="L253">    }</span>
+
+    private void broadcastRawEvent(String roomCode, WsOutboundMessage message) {
+<span class="fc" id="L256">        Map&lt;String, WsContext&gt; players = roomSessions.get(roomCode);</span>
+<span class="pc bpc" id="L257" title="2 of 4 branches missed.">        if (players == null || players.isEmpty()) {</span>
+<span class="nc" id="L258">            return;</span>
+        }
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        for (WsContext client : players.values()) {</span>
+<span class="pc bpc" id="L261" title="1 of 2 branches missed.">            if (isOpen(client)) {</span>
+<span class="fc" id="L262">                send(client, message);</span>
+            }
+<span class="fc" id="L264">        }</span>
+<span class="fc" id="L265">    }</span>
+
+    private void send(WsContext ctx, WsOutboundMessage outbound) {
+        try {
+<span class="pc bpc" id="L269" title="1 of 2 branches missed.">            if (isOpen(ctx)) {</span>
+<span class="fc" id="L270">                ctx.send(objectMapper.writeValueAsString(outbound));</span>
+            }
+<span class="nc" id="L272">        } catch (JsonProcessingException ex) {</span>
+<span class="nc" id="L273">            LOGGER.error(&quot;Error serializando mensaje WebSocket {}&quot;, outbound.type(), ex);</span>
+<span class="fc" id="L274">        }</span>
+<span class="fc" id="L275">    }</span>
+
+    private void disconnectQuietly(String roomCode, String playerId) {
+        try {
+<span class="fc" id="L279">            gameController.disconnect(roomCode, playerId);</span>
+<span class="nc" id="L280">        } catch (RuntimeException ex) {</span>
+<span class="nc" id="L281">            LOGGER.debug(&quot;No se pudo marcar desconexión para {} en {}: {}&quot;, playerId, roomCode, ex.getMessage());</span>
+<span class="fc" id="L282">        }</span>
+<span class="fc" id="L283">    }</span>
+
+    private static boolean isOpen(WsContext ctx) {
+<span class="pc bpc" id="L286" title="3 of 6 branches missed.">        return ctx != null &amp;&amp; ctx.session != null &amp;&amp; ctx.session.isOpen();</span>
+    }
+
+    private static boolean hasText(String value) {
+<span class="pc bpc" id="L290" title="1 of 4 branches missed.">        return value != null &amp;&amp; !value.isBlank();</span>
+    }
+
+    private static String normalizeRoomCode(WsContext ctx) {
+<span class="fc" id="L294">        return ctx.pathParam(&quot;roomCode&quot;).trim().toUpperCase(Locale.ROOT);</span>
+    }
+
+<span class="fc" id="L297">    private record BoundSession(String roomCode, String playerId) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

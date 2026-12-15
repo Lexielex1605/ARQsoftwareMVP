@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SqliteDatabaseManager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.core.infrastructure</a> &gt; <span class="el_source">SqliteDatabaseManager.java</span></div><h1>SqliteDatabaseManager.java</h1><pre class="source lang-java linenums">package app.core.infrastructure;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Gestor embebido de conexiones SQLite e inicialización automática de schema.sql.
+ * Vive en app.core.infrastructure para ser compartido por los repositorios de player y scoring
+ * sin introducir dependencias entre módulos colaterales (RG-03).
+ */
+public final class SqliteDatabaseManager {
+
+    private static final String DEFAULT_SCHEMA_RESOURCE = &quot;/schema.sql&quot;;
+
+    private final String jdbcUrl;
+
+<span class="fc" id="L28">    public SqliteDatabaseManager(String jdbcUrl) {</span>
+<span class="fc" id="L29">        Objects.requireNonNull(jdbcUrl, &quot;La URL JDBC de SQLite no puede ser nula&quot;);</span>
+<span class="pc bpc" id="L30" title="1 of 2 branches missed.">        if (jdbcUrl.isBlank()) {</span>
+<span class="nc" id="L31">            throw new IllegalArgumentException(&quot;La URL JDBC de SQLite no puede estar vacía&quot;);</span>
+        }
+<span class="fc" id="L33">        this.jdbcUrl = jdbcUrl;</span>
+<span class="fc" id="L34">    }</span>
+
+    public String getJdbcUrl() {
+<span class="nc" id="L37">        return jdbcUrl;</span>
+    }
+
+    /**
+     * Abre una nueva conexión SQLite con foreign_keys y busy_timeout habilitados.
+     */
+    public Connection openConnection() throws SQLException {
+<span class="fc" id="L44">        Connection connection = DriverManager.getConnection(jdbcUrl);</span>
+<span class="fc" id="L45">        try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc" id="L46">            stmt.execute(&quot;PRAGMA foreign_keys = ON&quot;);</span>
+<span class="fc" id="L47">            stmt.execute(&quot;PRAGMA busy_timeout = 5000&quot;);</span>
+        }
+<span class="fc" id="L49">        return connection;</span>
+    }
+
+    /**
+     * Carga y ejecuta automáticamente las sentencias DDL de src/main/resources/schema.sql.
+     */
+    public void initializeSchema() {
+<span class="fc" id="L56">        List&lt;String&gt; statements = loadSchemaStatements(DEFAULT_SCHEMA_RESOURCE);</span>
+<span class="fc" id="L57">        try (Connection connection = openConnection()) {</span>
+<span class="fc" id="L58">            executeStatementsTransactionally(connection, statements);</span>
+<span class="fc" id="L59">            migrateMixedModeConstraintIfNeeded(connection);</span>
+<span class="fc" id="L60">            migrateAbandonedStatusConstraintIfNeeded(connection);</span>
+<span class="nc" id="L61">        } catch (SQLException ex) {</span>
+<span class="nc" id="L62">            throw new IllegalStateException(&quot;Error inicializando el esquema SQLite en &quot; + jdbcUrl, ex);</span>
+<span class="fc" id="L63">        }</span>
+<span class="fc" id="L64">    }</span>
+
+    /**
+     * Migra bases SQLite existentes para asegurar soporte de MIXED, hasta 16 jugadores
+     * y la columna limite_cierre_apuntado en la tabla Partida.
+     */
+    private void migrateMixedModeConstraintIfNeeded(Connection connection) throws SQLException {
+<span class="fc" id="L71">        String tableSql = readPartidaDefinition(connection);</span>
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">        if (tableSql == null</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">                || (tableSql.contains(&quot;'MIXED'&quot;)</span>
+<span class="pc bpc" id="L74" title="1 of 2 branches missed.">                &amp;&amp; tableSql.contains(&quot;BETWEEN 2 AND 16&quot;)</span>
+<span class="pc bpc" id="L75" title="1 of 2 branches missed.">                &amp;&amp; tableSql.contains(&quot;limite_cierre_apuntado&quot;))) {</span>
+<span class="fc" id="L76">            return;</span>
+        }
+<span class="fc" id="L78">        boolean hasApuntadoLimitColumn = tableSql.contains(&quot;limite_cierre_apuntado&quot;);</span>
+<span class="fc" id="L79">        try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc" id="L80">            stmt.execute(&quot;PRAGMA foreign_keys = OFF&quot;);</span>
+        }
+<span class="fc" id="L82">        connection.setAutoCommit(false);</span>
+<span class="fc" id="L83">        try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc" id="L84">            stmt.execute(&quot;&quot;&quot;</span>
+                    CREATE TABLE Partida_migrated (
+                        partida_id TEXT PRIMARY KEY,
+                        codigo_sala TEXT NOT NULL UNIQUE CHECK (length(codigo_sala) = 6),
+                        modalidad TEXT NOT NULL CHECK (modalidad IN ('CLASSIC', 'APUNTADO', 'MIXED')),
+                        max_jugadores INTEGER NOT NULL CHECK (max_jugadores BETWEEN 2 AND 16),
+                        num_barajas INTEGER NOT NULL CHECK (num_barajas BETWEEN 1 AND 4),
+                        incluir_jokers INTEGER NOT NULL CHECK (incluir_jokers IN (0, 1)),
+                        politica_valor TEXT NOT NULL,
+                        politica_ciclo TEXT NOT NULL,
+                        limite_eliminacion INTEGER NOT NULL CHECK (limite_eliminacion IN (51, 101, 151, 201, 251)),
+                        limite_cierre_apuntado INTEGER NOT NULL DEFAULT 5 CHECK (limite_cierre_apuntado BETWEEN 1 AND 26),
+                        estado TEXT NOT NULL DEFAULT 'ESPERANDO' CHECK (estado IN ('ESPERANDO', 'EN_CURSO', 'FINALIZADA')),
+                        ganador_id TEXT REFERENCES Jugador(jugador_id),
+                        creado_en TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        actualizado_en TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    &quot;&quot;&quot;);
+<span class="pc bpc" id="L102" title="1 of 2 branches missed.">            String copySql = hasApuntadoLimitColumn</span>
+<span class="nc" id="L103">                    ? &quot;&quot;&quot;</span>
+                      INSERT INTO Partida_migrated (
+                          partida_id, codigo_sala, modalidad, max_jugadores, num_barajas,
+                          incluir_jokers, politica_valor, politica_ciclo, limite_eliminacion,
+                          limite_cierre_apuntado, estado, ganador_id, creado_en, actualizado_en
+                      )
+                      SELECT partida_id, codigo_sala, modalidad, max_jugadores, num_barajas,
+                             incluir_jokers, politica_valor, politica_ciclo, limite_eliminacion,
+                             limite_cierre_apuntado, estado, ganador_id, creado_en, actualizado_en
+                      FROM Partida
+                      &quot;&quot;&quot;
+<span class="fc" id="L114">                    : &quot;&quot;&quot;</span>
+                      INSERT INTO Partida_migrated (
+                          partida_id, codigo_sala, modalidad, max_jugadores, num_barajas,
+                          incluir_jokers, politica_valor, politica_ciclo, limite_eliminacion,
+                          limite_cierre_apuntado, estado, ganador_id, creado_en, actualizado_en
+                      )
+                      SELECT partida_id, codigo_sala, modalidad, max_jugadores, num_barajas,
+                             incluir_jokers, politica_valor, politica_ciclo, limite_eliminacion,
+                             5, estado, ganador_id, creado_en, actualizado_en
+                      FROM Partida
+                      &quot;&quot;&quot;;
+<span class="fc" id="L125">            stmt.execute(copySql);</span>
+<span class="fc" id="L126">            stmt.execute(&quot;DROP TABLE Partida&quot;);</span>
+<span class="fc" id="L127">            stmt.execute(&quot;ALTER TABLE Partida_migrated RENAME TO Partida&quot;);</span>
+<span class="fc" id="L128">            stmt.execute(&quot;CREATE INDEX IF NOT EXISTS idx_partida_codigo_sala ON Partida(codigo_sala)&quot;);</span>
+<span class="fc" id="L129">            connection.commit();</span>
+<span class="nc" id="L130">        } catch (SQLException ex) {</span>
+<span class="nc" id="L131">            rollbackQuietly(connection);</span>
+<span class="nc" id="L132">            throw ex;</span>
+        } finally {
+<span class="fc" id="L134">            connection.setAutoCommit(true);</span>
+<span class="fc" id="L135">            try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc" id="L136">                stmt.execute(&quot;PRAGMA foreign_keys = ON&quot;);</span>
+            }
+        }
+<span class="fc" id="L139">    }</span>
+
+    private void migrateAbandonedStatusConstraintIfNeeded(Connection connection) throws SQLException {
+<span class="fc" id="L142">        String tableSql = readTableDefinition(connection, &quot;ParticipantePartida&quot;);</span>
+<span class="pc bpc" id="L143" title="1 of 4 branches missed.">        if (tableSql == null || tableSql.contains(&quot;'ABANDONADO'&quot;)) {</span>
+<span class="fc" id="L144">            return;</span>
+        }
+<span class="fc" id="L146">        try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc" id="L147">            stmt.execute(&quot;PRAGMA foreign_keys = OFF&quot;);</span>
+        }
+<span class="fc" id="L149">        connection.setAutoCommit(false);</span>
+<span class="fc" id="L150">        try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc" id="L151">            stmt.execute(&quot;&quot;&quot;</span>
+                    CREATE TABLE ParticipantePartida_migrated (
+                        partida_id TEXT NOT NULL REFERENCES Partida(partida_id) ON DELETE CASCADE,
+                        jugador_id TEXT NOT NULL REFERENCES Jugador(jugador_id) ON DELETE CASCADE,
+                        asiento INTEGER NOT NULL CHECK (asiento &gt;= 0),
+                        puntaje_acumulado INTEGER NOT NULL DEFAULT 0,
+                        estado TEXT NOT NULL DEFAULT 'ACTIVO' CHECK (estado IN ('ACTIVO', 'ELIMINADO', 'ABANDONADO')),
+                        conectado INTEGER NOT NULL DEFAULT 1 CHECK (conectado IN (0, 1)),
+                        es_anfitrion INTEGER NOT NULL DEFAULT 0 CHECK (es_anfitrion IN (0, 1)),
+                        PRIMARY KEY (partida_id, jugador_id),
+                        UNIQUE (partida_id, asiento)
+                    )
+                    &quot;&quot;&quot;);
+<span class="fc" id="L164">            stmt.execute(&quot;INSERT INTO ParticipantePartida_migrated SELECT * FROM ParticipantePartida&quot;);</span>
+<span class="fc" id="L165">            stmt.execute(&quot;DROP TABLE ParticipantePartida&quot;);</span>
+<span class="fc" id="L166">            stmt.execute(&quot;ALTER TABLE ParticipantePartida_migrated RENAME TO ParticipantePartida&quot;);</span>
+<span class="fc" id="L167">            stmt.execute(&quot;CREATE INDEX IF NOT EXISTS idx_participante_partida ON ParticipantePartida(partida_id)&quot;);</span>
+<span class="fc" id="L168">            connection.commit();</span>
+<span class="nc" id="L169">        } catch (SQLException ex) {</span>
+<span class="nc" id="L170">            rollbackQuietly(connection);</span>
+<span class="nc" id="L171">            throw ex;</span>
+        } finally {
+<span class="fc" id="L173">            connection.setAutoCommit(true);</span>
+<span class="fc" id="L174">            try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc" id="L175">                stmt.execute(&quot;PRAGMA foreign_keys = ON&quot;);</span>
+            }
+        }
+<span class="fc" id="L178">    }</span>
+
+    private String readPartidaDefinition(Connection connection) throws SQLException {
+<span class="fc" id="L181">        return readTableDefinition(connection, &quot;Partida&quot;);</span>
+    }
+
+    private String readTableDefinition(Connection connection, String tableName) throws SQLException {
+<span class="fc" id="L185">        try (Statement stmt = connection.createStatement();</span>
+<span class="fc" id="L186">             ResultSet rs = stmt.executeQuery(</span>
+                     &quot;SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '&quot; + tableName + &quot;'&quot;)) {
+<span class="pc bpc" id="L188" title="1 of 2 branches missed.">            return rs.next() ? rs.getString(1) : null;</span>
+        }
+    }
+
+    private void executeStatementsTransactionally(Connection connection, List&lt;String&gt; statements)
+            throws SQLException {
+<span class="fc" id="L194">        connection.setAutoCommit(false);</span>
+<span class="fc" id="L195">        try (Statement stmt = connection.createStatement()) {</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">            for (String sql : statements) {</span>
+<span class="fc" id="L197">                stmt.execute(sql);</span>
+<span class="fc" id="L198">            }</span>
+<span class="fc" id="L199">            connection.commit();</span>
+<span class="nc" id="L200">        } catch (SQLException ex) {</span>
+<span class="nc" id="L201">            rollbackQuietly(connection);</span>
+<span class="nc" id="L202">            throw ex;</span>
+        } finally {
+<span class="fc" id="L204">            connection.setAutoCommit(true);</span>
+        }
+<span class="fc" id="L206">    }</span>
+
+    private List&lt;String&gt; loadSchemaStatements(String resourcePath) {
+<span class="fc" id="L209">        String rawSql = readClasspathResource(resourcePath);</span>
+<span class="fc" id="L210">        List&lt;String&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L211">        StringBuilder current = new StringBuilder();</span>
+
+<span class="fc bfc" id="L213" title="All 2 branches covered.">        for (String line : rawSql.split(&quot;\\R&quot;)) {</span>
+<span class="fc" id="L214">            String trimmed = line.trim();</span>
+<span class="fc bfc" id="L215" title="All 4 branches covered.">            if (trimmed.isEmpty() || trimmed.startsWith(&quot;--&quot;)) {</span>
+<span class="fc" id="L216">                continue;</span>
+            }
+<span class="fc" id="L218">            current.append(line).append('\n');</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">            if (trimmed.endsWith(&quot;;&quot;)) {</span>
+<span class="fc" id="L220">                String sql = current.toString().trim();</span>
+<span class="fc" id="L221">                result.add(sql.substring(0, sql.length() - 1));</span>
+<span class="fc" id="L222">                current.setLength(0);</span>
+            }
+        }
+<span class="pc bpc" id="L225" title="1 of 2 branches missed.">        if (!current.toString().isBlank()) {</span>
+<span class="nc" id="L226">            result.add(current.toString().trim());</span>
+        }
+<span class="fc" id="L228">        return result;</span>
+    }
+
+    private String readClasspathResource(String resourcePath) {
+<span class="fc" id="L232">        try (InputStream input = SqliteDatabaseManager.class.getResourceAsStream(resourcePath)) {</span>
+<span class="pc bpc" id="L233" title="1 of 2 branches missed.">            if (input == null) {</span>
+<span class="nc" id="L234">                throw new IllegalStateException(&quot;No se encontró el recurso de esquema: &quot; + resourcePath);</span>
+            }
+<span class="fc" id="L236">            StringBuilder builder = new StringBuilder();</span>
+<span class="fc" id="L237">            try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {</span>
+                String line;
+<span class="fc bfc" id="L239" title="All 2 branches covered.">                while ((line = reader.readLine()) != null) {</span>
+<span class="fc" id="L240">                    builder.append(line).append('\n');</span>
+                }
+            }
+<span class="fc" id="L243">            return builder.toString();</span>
+<span class="nc" id="L244">        } catch (IOException ex) {</span>
+<span class="nc" id="L245">            throw new IllegalStateException(&quot;Error leyendo el recurso &quot; + resourcePath, ex);</span>
+        }
+    }
+
+    public static void rollbackQuietly(Connection connection) {
+<span class="pc bpc" id="L250" title="1 of 2 branches missed.">        if (connection == null) {</span>
+<span class="nc" id="L251">            return;</span>
+        }
+        try {
+<span class="fc" id="L254">            connection.rollback();</span>
+<span class="nc" id="L255">        } catch (SQLException ignored) {</span>
+            // Se conserva la excepción original que disparó el rollback.
+<span class="fc" id="L257">        }</span>
+<span class="fc" id="L258">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CreateRoomRequest.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.infrastructure.web.dto</a> &gt; <span class="el_source">CreateRoomRequest.java</span></div><h1>CreateRoomRequest.java</h1><pre class="source lang-java linenums">package app.infrastructure.web.dto;
+
+import app.core.CardValuePolicy;
+import app.core.CyclePolicy;
+import app.core.EliminationLimit;
+import app.core.GameConfig;
+import app.core.GameMode;
+
+/**
+ * Solicitud HTTP para crear una nueva sala con configuración personalizable.
+ */
+<span class="fc" id="L12">public record CreateRoomRequest(</span>
+        String hostName,
+        GameMode gameMode,
+        Integer maxPlayers,
+        Integer deckCount,
+        Boolean includeJokers,
+        CardValuePolicy cardValuePolicy,
+        CyclePolicy cyclePolicy,
+        Integer eliminationLimit,
+        Integer apuntadoCloseLimit
+) {
+    public GameConfig toGameConfig() {
+<span class="fc" id="L24">        GameConfig config = new GameConfig();</span>
+<span class="fc bfc" id="L25" title="All 2 branches covered.">        if (gameMode != null) {</span>
+<span class="fc" id="L26">            config.setGameMode(gameMode);</span>
+        }
+<span class="pc bpc" id="L28" title="1 of 2 branches missed.">        if (maxPlayers != null) {</span>
+<span class="fc" id="L29">            config.setMaxPlayers(maxPlayers);</span>
+        }
+<span class="pc bpc" id="L31" title="1 of 2 branches missed.">        if (deckCount != null) {</span>
+<span class="fc" id="L32">            config.setDeckCount(deckCount);</span>
+        }
+<span class="fc bfc" id="L34" title="All 2 branches covered.">        if (includeJokers != null) {</span>
+<span class="fc" id="L35">            config.setIncludeJokers(includeJokers);</span>
+        }
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        if (cardValuePolicy != null) {</span>
+<span class="fc" id="L38">            config.setCardValuePolicy(cardValuePolicy);</span>
+        }
+<span class="fc bfc" id="L40" title="All 2 branches covered.">        if (cyclePolicy != null) {</span>
+<span class="fc" id="L41">            config.setCyclePolicy(cyclePolicy);</span>
+        }
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        if (eliminationLimit != null) {</span>
+<span class="fc" id="L44">            config.setEliminationLimit(EliminationLimit.fromPoints(eliminationLimit));</span>
+        }
+<span class="fc bfc" id="L46" title="All 2 branches covered.">        if (apuntadoCloseLimit != null) {</span>
+<span class="fc" id="L47">            config.setApuntadoCloseLimit(apuntadoCloseLimit);</span>
+        }
+<span class="fc" id="L49">        return config;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GameServer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.infrastructure.web</a> &gt; <span class="el_source">GameServer.java</span></div><h1>GameServer.java</h1><pre class="source lang-java linenums">package app.infrastructure.web;
+
+import app.gameplay.orchestrator.IGameController;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.javalin.Javalin;
+import io.javalin.http.HttpStatus;
+import io.javalin.http.staticfiles.Location;
+import io.javalin.json.JavalinJackson;
+
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Servidor web Javalin que sirve archivos estáticos desde /static, expone los endpoints HTTP
+ * mínimos del Lobby y habilita el canal en tiempo real WebSocket (/ws/{roomCode}).
+ */
+public final class GameServer {
+
+    public static final int DEFAULT_PORT = 7070;
+
+    private final Javalin javalin;
+
+<span class="fc" id="L24">    public GameServer(IGameController gameController) {</span>
+<span class="fc" id="L25">        Objects.requireNonNull(gameController, &quot;gameController no puede ser nulo&quot;);</span>
+<span class="fc" id="L26">        ObjectMapper objectMapper = createObjectMapper();</span>
+<span class="fc" id="L27">        this.javalin = createJavalinApp(objectMapper);</span>
+
+<span class="fc" id="L29">        registerExceptionHandlers(javalin);</span>
+<span class="fc" id="L30">        GameWebSocketHandler wsHandler = new GameWebSocketHandler(gameController, objectMapper);</span>
+<span class="fc" id="L31">        new LobbyHttpHandler(gameController, wsHandler::notifyPlayerLeft).registerRoutes(javalin);</span>
+<span class="fc" id="L32">        wsHandler.registerRoutes(javalin);</span>
+<span class="fc" id="L33">    }</span>
+
+    public GameServer start(int port) {
+<span class="fc" id="L36">        javalin.start(&quot;0.0.0.0&quot;, port);</span>
+<span class="fc" id="L37">        return this;</span>
+    }
+
+    public int port() {
+<span class="fc" id="L41">        return javalin.port();</span>
+    }
+
+    public void stop() {
+<span class="fc" id="L45">        javalin.stop();</span>
+<span class="fc" id="L46">    }</span>
+
+    private static ObjectMapper createObjectMapper() {
+<span class="fc" id="L49">        ObjectMapper mapper = new ObjectMapper();</span>
+<span class="fc" id="L50">        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);</span>
+<span class="fc" id="L51">        return mapper;</span>
+    }
+
+    private static Javalin createJavalinApp(ObjectMapper objectMapper) {
+<span class="fc" id="L55">        return Javalin.create(config -&gt; {</span>
+<span class="fc" id="L56">            config.staticFiles.add(staticFiles -&gt; {</span>
+<span class="fc" id="L57">                staticFiles.hostedPath = &quot;/&quot;;</span>
+<span class="fc" id="L58">                staticFiles.directory = &quot;/static&quot;;</span>
+<span class="fc" id="L59">                staticFiles.location = Location.CLASSPATH;</span>
+<span class="fc" id="L60">                staticFiles.headers = Map.of(&quot;Cache-Control&quot;, &quot;no-cache, no-store, must-revalidate&quot;);</span>
+<span class="fc" id="L61">            });</span>
+<span class="fc" id="L62">            config.jsonMapper(new JavalinJackson(objectMapper, false));</span>
+<span class="fc" id="L63">            config.showJavalinBanner = false;</span>
+<span class="fc" id="L64">        });</span>
+    }
+
+    private static void registerExceptionHandlers(Javalin app) {
+<span class="fc" id="L68">        app.exception(IllegalArgumentException.class, (ex, ctx) -&gt;</span>
+<span class="fc" id="L69">                ctx.status(HttpStatus.BAD_REQUEST).json(Map.of(&quot;error&quot;, safeMessage(ex))));</span>
+<span class="fc" id="L70">        app.exception(IllegalStateException.class, (ex, ctx) -&gt;</span>
+<span class="fc" id="L71">                ctx.status(HttpStatus.CONFLICT).json(Map.of(&quot;error&quot;, safeMessage(ex))));</span>
+<span class="fc" id="L72">        app.exception(Exception.class, (ex, ctx) -&gt;</span>
+<span class="nc" id="L73">                ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).json(Map.of(&quot;error&quot;, safeMessage(ex))));</span>
+<span class="fc" id="L74">    }</span>
+
+    private static String safeMessage(Exception ex) {
+<span class="pc bpc" id="L77" title="1 of 2 branches missed.">        return ex.getMessage() != null ? ex.getMessage() : &quot;Error procesando la solicitud&quot;;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>
