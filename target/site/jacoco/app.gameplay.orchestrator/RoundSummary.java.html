@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RoundSummary.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.gameplay.orchestrator</a> &gt; <span class="el_source">RoundSummary.java</span></div><h1>RoundSummary.java</h1><pre class="source lang-java linenums">package app.gameplay.orchestrator;
+
+import app.scoring.service.RoundScoreResult;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Resumen completo de una ronda cerrada y liquidada.
+ */
+public record RoundSummary(
+        int roundNumber,
+        String winnerPlayerId,
+        String closeType,
+        int closeBonus,
+        List&lt;RoundScoreResult&gt; scores,
+        boolean matchFinished,
+        String matchWinnerId
+) {
+<span class="fc" id="L20">    public RoundSummary {</span>
+<span class="fc" id="L21">        Objects.requireNonNull(winnerPlayerId, &quot;El winnerPlayerId no puede ser nulo&quot;);</span>
+<span class="fc" id="L22">        Objects.requireNonNull(closeType, &quot;El tipo de cierre no puede ser nulo&quot;);</span>
+<span class="fc" id="L23">        Objects.requireNonNull(scores, &quot;Los puntajes no pueden ser nulos&quot;);</span>
+<span class="fc" id="L24">        scores = List.copyOf(scores);</span>
+<span class="fc" id="L25">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

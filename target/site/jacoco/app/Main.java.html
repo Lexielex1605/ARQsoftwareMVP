@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Main.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app</a> &gt; <span class="el_source">Main.java</span></div><h1>Main.java</h1><pre class="source lang-java linenums">package app;
+
+import app.core.infrastructure.SqliteDatabaseManager;
+import app.deck.service.DeckManager;
+import app.gameplay.orchestrator.GameOrchestrator;
+import app.gameplay.orchestrator.IGameController;
+import app.infrastructure.web.GameServer;
+import app.player.infrastructure.SqlitePlayerRepository;
+import app.player.service.IPlayerRepository;
+import app.player.service.IPlayerService;
+import app.player.service.PlayerSessionManager;
+import app.rules.apuntado.ApuntadoRulesStrategy;
+import app.rules.classic.ClassicRulesStrategy;
+import app.rules.engine.IRuleEngine;
+import app.rules.engine.RuleEngine;
+import app.scoring.infrastructure.SqliteScoreRepository;
+import app.scoring.service.IScoreRepository;
+import app.scoring.service.ScoreManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+
+/**
+ * Compositor Principal (Composition Root) del Monolito Modular.
+ * Instancia SQLite, repositorios, servicios, motor de reglas, mediador y servidor Javalin.
+ */
+public final class Main {
+
+<span class="fc" id="L36">    private static final Logger LOGGER = LoggerFactory.getLogger(Main.class);</span>
+    private static final String DEFAULT_DB_URL = &quot;jdbc:sqlite:juego-cartas.db&quot;;
+
+    private Main() {
+    }
+
+    public static void main(String[] args) {
+<span class="nc" id="L43">        int port = resolvePort();</span>
+<span class="nc" id="L44">        String dbUrl = resolveDatabaseUrl();</span>
+
+<span class="nc" id="L46">        GameServer server = buildServer(dbUrl).start(port);</span>
+<span class="nc" id="L47">        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, &quot;javalin-shutdown&quot;));</span>
+<span class="nc" id="L48">        LOGGER.info(&quot;Servidor del Juego de Cartas iniciado en http://localhost:{} (SQLite: {})&quot;,</span>
+<span class="nc" id="L49">                server.port(), dbUrl);</span>
+<span class="nc" id="L50">        logLanAddresses(server.port());</span>
+<span class="nc" id="L51">    }</span>
+
+    /**
+     * Ensambla todas las dependencias del sistema a partir de la URL JDBC de SQLite.
+     */
+    public static GameServer buildServer(String jdbcUrl) {
+<span class="fc" id="L57">        SqliteDatabaseManager database = new SqliteDatabaseManager(jdbcUrl);</span>
+<span class="fc" id="L58">        database.initializeSchema();</span>
+
+<span class="fc" id="L60">        IPlayerRepository playerRepository = new SqlitePlayerRepository(database);</span>
+<span class="fc" id="L61">        IPlayerService playerService = new PlayerSessionManager(playerRepository);</span>
+
+<span class="fc" id="L63">        IScoreRepository scoreRepository = new SqliteScoreRepository(database);</span>
+<span class="fc" id="L64">        IRuleEngine ruleEngine = new RuleEngine(List.of(</span>
+                new ClassicRulesStrategy(),
+                new ApuntadoRulesStrategy()
+        ));
+
+<span class="fc" id="L69">        IGameController controller = new GameOrchestrator(</span>
+                DeckManager::new,
+                ruleEngine,
+<span class="fc" id="L72">                () -&gt; new ScoreManager(scoreRepository),</span>
+                playerService
+        );
+<span class="fc" id="L75">        return new GameServer(controller);</span>
+    }
+
+    private static void logLanAddresses(int port) {
+<span class="nc" id="L79">        List&lt;String&gt; lanIps = discoverLanIpv4Addresses();</span>
+<span class="nc bnc" id="L80" title="All 2 branches missed.">        if (lanIps.isEmpty()) {</span>
+<span class="nc" id="L81">            LOGGER.info(&quot;No se detectaron interfaces LAN IPv4 adicionales.&quot;);</span>
+<span class="nc" id="L82">            return;</span>
+        }
+<span class="nc bnc" id="L84" title="All 2 branches missed.">        for (String ip : lanIps) {</span>
+<span class="nc" id="L85">            LOGGER.info(&quot;Acceso LAN (otros dispositivos en la misma red Wi-Fi/Ethernet): http://{}:{}&quot;, ip, port);</span>
+<span class="nc" id="L86">        }</span>
+<span class="nc" id="L87">    }</span>
+
+    private static List&lt;String&gt; discoverLanIpv4Addresses() {
+<span class="nc" id="L90">        List&lt;String&gt; ips = new ArrayList&lt;&gt;();</span>
+        try {
+<span class="nc" id="L92">            Enumeration&lt;NetworkInterface&gt; interfaces = NetworkInterface.getNetworkInterfaces();</span>
+<span class="nc bnc" id="L93" title="All 4 branches missed.">            while (interfaces != null &amp;&amp; interfaces.hasMoreElements()) {</span>
+<span class="nc" id="L94">                NetworkInterface netIf = interfaces.nextElement();</span>
+<span class="nc bnc" id="L95" title="All 6 branches missed.">                if (!netIf.isUp() || netIf.isLoopback() || netIf.isVirtual()) {</span>
+<span class="nc" id="L96">                    continue;</span>
+                }
+<span class="nc" id="L98">                Enumeration&lt;InetAddress&gt; addresses = netIf.getInetAddresses();</span>
+<span class="nc bnc" id="L99" title="All 2 branches missed.">                while (addresses.hasMoreElements()) {</span>
+<span class="nc" id="L100">                    InetAddress addr = addresses.nextElement();</span>
+<span class="nc bnc" id="L101" title="All 6 branches missed.">                    if (addr instanceof Inet4Address &amp;&amp; !addr.isLoopbackAddress() &amp;&amp; addr.isSiteLocalAddress()) {</span>
+<span class="nc" id="L102">                        ips.add(addr.getHostAddress());</span>
+                    }
+<span class="nc" id="L104">                }</span>
+<span class="nc" id="L105">            }</span>
+<span class="nc" id="L106">        } catch (SocketException ex) {</span>
+<span class="nc" id="L107">            LOGGER.debug(&quot;No se pudieron consultar interfaces de red LAN: {}&quot;, ex.getMessage());</span>
+<span class="nc" id="L108">        }</span>
+<span class="nc" id="L109">        return ips;</span>
+    }
+
+    private static int resolvePort() {
+<span class="nc" id="L113">        String configured = System.getProperty(&quot;app.port&quot;, System.getenv(&quot;PORT&quot;));</span>
+<span class="nc bnc" id="L114" title="All 4 branches missed.">        if (configured == null || configured.isBlank()) {</span>
+<span class="nc" id="L115">            return GameServer.DEFAULT_PORT;</span>
+        }
+<span class="nc" id="L117">        return Integer.parseInt(configured.trim());</span>
+    }
+
+    private static String resolveDatabaseUrl() {
+<span class="nc" id="L121">        String configured = System.getProperty(&quot;app.db&quot;, System.getenv(&quot;DB_URL&quot;));</span>
+<span class="nc bnc" id="L122" title="All 4 branches missed.">        if (configured == null || configured.isBlank()) {</span>
+<span class="nc" id="L123">            return DEFAULT_DB_URL;</span>
+        }
+<span class="nc" id="L125">        return configured.trim();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CardValuePolicy.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.core</a> &gt; <span class="el_source">CardValuePolicy.java</span></div><h1>CardValuePolicy.java</h1><pre class="source lang-java linenums">package app.core;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Política de valoración de cartas para cálculo de penalizaciones y cierres.
+ * Encapsula la tabla de puntajes por política sin cadenas condicionales.
+ */
+<span class="fc" id="L11">public enum CardValuePolicy {</span>
+<span class="fc" id="L12">    STANDARD(&quot;Estándar (A=1, 2-10 nominal, J/Q/K=10, Joker=25)&quot;, 1, 10, 10, 10, 25),</span>
+<span class="fc" id="L13">    ACE_TEN(&quot;As en 10 (A=10, 2-10 nominal, J/Q/K=10, Joker=25)&quot;, 10, 10, 10, 10, 25),</span>
+<span class="fc" id="L14">    ACE_ELEVEN(&quot;As en 11 (A=11, 2-10 nominal, J/Q/K=10, Joker=25)&quot;, 11, 10, 10, 10, 25),</span>
+<span class="fc" id="L15">    FACE_SEQUENTIAL(&quot;Figuras secuenciales (A=1, J=11, Q=12, K=13, Joker=25)&quot;, 1, 11, 12, 13, 25);</span>
+
+    private final String description;
+    private final Map&lt;Rank, Integer&gt; rankValues;
+
+    CardValuePolicy(
+            String description,
+            int aceValue,
+            int jackValue,
+            int queenValue,
+            int kingValue,
+            int jokerValue
+<span class="fc" id="L27">    ) {</span>
+<span class="fc" id="L28">        this.description = description;</span>
+<span class="fc" id="L29">        EnumMap&lt;Rank, Integer&gt; map = new EnumMap&lt;&gt;(Rank.class);</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">        for (Rank rank : Rank.values()) {</span>
+<span class="fc" id="L31">            map.put(rank, rank.getOrder());</span>
+        }
+<span class="fc" id="L33">        map.put(Rank.ACE, aceValue);</span>
+<span class="fc" id="L34">        map.put(Rank.JACK, jackValue);</span>
+<span class="fc" id="L35">        map.put(Rank.QUEEN, queenValue);</span>
+<span class="fc" id="L36">        map.put(Rank.KING, kingValue);</span>
+<span class="fc" id="L37">        map.put(Rank.JOKER, jokerValue);</span>
+<span class="fc" id="L38">        this.rankValues = Map.copyOf(map);</span>
+<span class="fc" id="L39">    }</span>
+
+    public String getDescription() {
+<span class="fc" id="L42">        return description;</span>
+    }
+
+    public int valueOf(Rank rank) {
+<span class="fc" id="L46">        Objects.requireNonNull(rank, &quot;El rango no puede ser nulo&quot;);</span>
+<span class="fc" id="L47">        return rankValues.get(rank);</span>
+    }
+
+    public int valueOf(Card card) {
+<span class="fc" id="L51">        Objects.requireNonNull(card, &quot;La carta no puede ser nula&quot;);</span>
+<span class="fc" id="L52">        return valueOf(card.rank());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

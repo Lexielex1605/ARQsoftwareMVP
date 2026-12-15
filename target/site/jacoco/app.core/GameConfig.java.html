@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GameConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.core</a> &gt; <span class="el_source">GameConfig.java</span></div><h1>GameConfig.java</h1><pre class="source lang-java linenums">package app.core;
+
+import java.util.Objects;
+
+/**
+ * Configuración mutable de una sala/partida.
+ * Valida la consistencia de cantidad de jugadores (2-16, máximo 4 por baraja),
+ * número de barajas (1-4) y el límite de cierre en Apuntado (sobrante estrictamente menor que N).
+ */
+public final class GameConfig {
+
+    public static final int MIN_PLAYERS = 2;
+    public static final int PLAYERS_PER_DECK = 4;
+    public static final int MIN_DECKS = 1;
+    public static final int MAX_DECKS = 4;
+    public static final int MAX_PLAYERS = MAX_DECKS * PLAYERS_PER_DECK; // 16 jugadores (4 por baraja)
+    public static final int HAND_SIZE = 10;
+
+    public static final int DEFAULT_APUNTADO_CLOSE_LIMIT = 5;
+    public static final int MIN_APUNTADO_CLOSE_LIMIT = 2;
+    public static final int MAX_APUNTADO_CLOSE_LIMIT = 26;
+
+    private GameMode gameMode;
+    private int maxPlayers;
+    private int deckCount;
+    private boolean includeJokers;
+    private CardValuePolicy cardValuePolicy;
+    private CyclePolicy cyclePolicy;
+    private EliminationLimit eliminationLimit;
+    private int apuntadoCloseLimit;
+
+    /**
+     * Crea una configuración por defecto válida (Clásica, 4 jugadores, 2 barajas,
+     * Jokers activos, valoración estándar, secuencias cíclicas, límite 101 y cierre Apuntado &lt; 5).
+     */
+<span class="fc" id="L36">    public GameConfig() {</span>
+<span class="fc" id="L37">        this.gameMode = GameMode.CLASSIC;</span>
+<span class="fc" id="L38">        this.maxPlayers = 4;</span>
+<span class="fc" id="L39">        this.deckCount = 2;</span>
+<span class="fc" id="L40">        this.includeJokers = true;</span>
+<span class="fc" id="L41">        this.cardValuePolicy = CardValuePolicy.STANDARD;</span>
+<span class="fc" id="L42">        this.cyclePolicy = CyclePolicy.CYCLIC;</span>
+<span class="fc" id="L43">        this.eliminationLimit = EliminationLimit.LIMIT_101;</span>
+<span class="fc" id="L44">        this.apuntadoCloseLimit = DEFAULT_APUNTADO_CLOSE_LIMIT;</span>
+<span class="fc" id="L45">    }</span>
+
+    public GameConfig(
+            GameMode gameMode,
+            int maxPlayers,
+            int deckCount,
+            boolean includeJokers,
+            CardValuePolicy cardValuePolicy,
+            CyclePolicy cyclePolicy,
+            EliminationLimit eliminationLimit
+    ) {
+<span class="fc" id="L56">        this(gameMode, maxPlayers, deckCount, includeJokers,</span>
+                cardValuePolicy, cyclePolicy, eliminationLimit, DEFAULT_APUNTADO_CLOSE_LIMIT);
+<span class="fc" id="L58">    }</span>
+
+    public GameConfig(
+            GameMode gameMode,
+            int maxPlayers,
+            int deckCount,
+            boolean includeJokers,
+            CardValuePolicy cardValuePolicy,
+            CyclePolicy cyclePolicy,
+            EliminationLimit eliminationLimit,
+            int apuntadoCloseLimit
+<span class="fc" id="L69">    ) {</span>
+<span class="fc" id="L70">        setGameMode(gameMode);</span>
+<span class="fc" id="L71">        setMaxPlayers(maxPlayers);</span>
+<span class="fc" id="L72">        setDeckCount(deckCount);</span>
+<span class="fc" id="L73">        setIncludeJokers(includeJokers);</span>
+<span class="fc" id="L74">        setCardValuePolicy(cardValuePolicy);</span>
+<span class="fc" id="L75">        setCyclePolicy(cyclePolicy);</span>
+<span class="fc" id="L76">        setEliminationLimit(eliminationLimit);</span>
+<span class="fc" id="L77">        setApuntadoCloseLimit(apuntadoCloseLimit);</span>
+<span class="fc" id="L78">        validate();</span>
+<span class="fc" id="L79">    }</span>
+
+    /**
+     * Calcula el mínimo de barajas requeridas para soportar {@code playerCount} jugadores
+     * a razón de máximo 4 jugadores por baraja:
+     * - 2 a 4 jugadores: mínimo 1 baraja
+     * - 5 a 8 jugadores: mínimo 2 barajas
+     * - 9 a 12 jugadores: mínimo 3 barajas
+     * - 13 a 16 jugadores: mínimo 4 barajas
+     */
+    public static int minDecksForPlayers(int playerCount) {
+<span class="fc" id="L90">        validatePlayerRange(playerCount);</span>
+<span class="fc" id="L91">        return Math.max(MIN_DECKS, (playerCount + PLAYERS_PER_DECK - 1) / PLAYERS_PER_DECK);</span>
+    }
+
+    public GameMode getGameMode() {
+<span class="fc" id="L95">        return gameMode;</span>
+    }
+
+    public void setGameMode(GameMode gameMode) {
+<span class="fc" id="L99">        this.gameMode = Objects.requireNonNull(gameMode, &quot;La modalidad de juego no puede ser nula&quot;);</span>
+<span class="fc" id="L100">    }</span>
+
+    public int getMaxPlayers() {
+<span class="fc" id="L103">        return maxPlayers;</span>
+    }
+
+    public void setMaxPlayers(int maxPlayers) {
+<span class="fc" id="L107">        validatePlayerRange(maxPlayers);</span>
+<span class="fc" id="L108">        this.maxPlayers = maxPlayers;</span>
+<span class="fc" id="L109">    }</span>
+
+    public int getDeckCount() {
+<span class="fc" id="L112">        return deckCount;</span>
+    }
+
+    public void setDeckCount(int deckCount) {
+<span class="fc" id="L116">        validateDeckRange(deckCount);</span>
+<span class="fc" id="L117">        this.deckCount = deckCount;</span>
+<span class="fc" id="L118">    }</span>
+
+    public boolean isIncludeJokers() {
+<span class="fc" id="L121">        return includeJokers;</span>
+    }
+
+    public void setIncludeJokers(boolean includeJokers) {
+<span class="fc" id="L125">        this.includeJokers = includeJokers;</span>
+<span class="fc" id="L126">    }</span>
+
+    public CardValuePolicy getCardValuePolicy() {
+<span class="fc" id="L129">        return cardValuePolicy;</span>
+    }
+
+    public void setCardValuePolicy(CardValuePolicy cardValuePolicy) {
+<span class="fc" id="L133">        this.cardValuePolicy = Objects.requireNonNull(</span>
+                cardValuePolicy, &quot;La política de valor de cartas no puede ser nula&quot;);
+<span class="fc" id="L135">    }</span>
+
+    public CyclePolicy getCyclePolicy() {
+<span class="fc" id="L138">        return cyclePolicy;</span>
+    }
+
+    public void setCyclePolicy(CyclePolicy cyclePolicy) {
+<span class="fc" id="L142">        this.cyclePolicy = Objects.requireNonNull(cyclePolicy, &quot;La política de ciclos no puede ser nula&quot;);</span>
+<span class="fc" id="L143">    }</span>
+
+    public EliminationLimit getEliminationLimit() {
+<span class="fc" id="L146">        return eliminationLimit;</span>
+    }
+
+    public void setEliminationLimit(EliminationLimit eliminationLimit) {
+<span class="fc" id="L150">        this.eliminationLimit = Objects.requireNonNull(</span>
+                eliminationLimit, &quot;El límite de eliminación no puede ser nulo&quot;);
+<span class="fc" id="L152">    }</span>
+
+    /**
+     * Umbral exclusivo de cierre en Apuntado: permite cerrar si la carta sobrante vale
+     * estrictamente menos que este valor (por defecto 5, es decir 0..4 puntos).
+     */
+    public int getApuntadoCloseLimit() {
+<span class="fc" id="L159">        return apuntadoCloseLimit;</span>
+    }
+
+    public void setApuntadoCloseLimit(int apuntadoCloseLimit) {
+<span class="fc" id="L163">        validateApuntadoCloseLimit(apuntadoCloseLimit);</span>
+<span class="fc" id="L164">        this.apuntadoCloseLimit = apuntadoCloseLimit;</span>
+<span class="fc" id="L165">    }</span>
+
+    /**
+     * Indica si la cantidad de barajas configurada es suficiente para {@code maxPlayers}.
+     */
+    public boolean isDeckCountSufficient() {
+<span class="fc" id="L171">        return isDeckCountSufficientFor(maxPlayers);</span>
+    }
+
+    /**
+     * Indica si la cantidad de barajas configurada es suficiente para {@code playerCount} jugadores.
+     */
+    public boolean isDeckCountSufficientFor(int playerCount) {
+<span class="fc" id="L178">        validatePlayerRange(playerCount);</span>
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        return deckCount &gt;= minDecksForPlayers(playerCount);</span>
+    }
+
+    /**
+     * Valida todas las invariantes de configuración, incluyendo que el número de barajas
+     * soporte adecuadamente a {@code maxPlayers} (máximo 4 jugadores por baraja).
+     */
+    public void validate() {
+<span class="fc" id="L187">        validatePlayerRange(maxPlayers);</span>
+<span class="fc" id="L188">        validateDeckRange(deckCount);</span>
+<span class="fc" id="L189">        validateApuntadoCloseLimit(apuntadoCloseLimit);</span>
+<span class="fc" id="L190">        int requiredDecks = minDecksForPlayers(maxPlayers);</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (deckCount &lt; requiredDecks) {</span>
+<span class="fc" id="L192">            throw new IllegalArgumentException(</span>
+                    &quot;Se requieren al menos &quot; + requiredDecks + &quot; baraja(s) para &quot; + maxPlayers
+                            + &quot; jugadores (máximo &quot; + PLAYERS_PER_DECK + &quot; por baraja), pero se configuró: &quot;
+                            + deckCount);
+        }
+<span class="fc" id="L197">    }</span>
+
+    /**
+     * Valida la configuración para un número concreto de jugadores activos al iniciar una partida.
+     */
+    public void validateForPlayers(int activePlayers) {
+<span class="fc" id="L203">        validatePlayerRange(activePlayers);</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">        if (activePlayers &gt; maxPlayers) {</span>
+<span class="fc" id="L205">            throw new IllegalArgumentException(</span>
+                    &quot;La cantidad de jugadores activos (&quot; + activePlayers
+                            + &quot;) supera el máximo configurado (&quot; + maxPlayers + &quot;)&quot;);
+        }
+<span class="fc" id="L209">        int requiredDecks = minDecksForPlayers(activePlayers);</span>
+<span class="pc bpc" id="L210" title="1 of 2 branches missed.">        if (deckCount &lt; requiredDecks) {</span>
+<span class="nc" id="L211">            throw new IllegalArgumentException(</span>
+                    &quot;Se requieren al menos &quot; + requiredDecks + &quot; baraja(s) para &quot; + activePlayers
+                            + &quot; jugadores activos, pero se configuró: &quot; + deckCount);
+        }
+<span class="fc" id="L215">    }</span>
+
+    private static void validatePlayerRange(int playerCount) {
+<span class="fc bfc" id="L218" title="All 4 branches covered.">        if (playerCount &lt; MIN_PLAYERS || playerCount &gt; MAX_PLAYERS) {</span>
+<span class="fc" id="L219">            throw new IllegalArgumentException(</span>
+                    &quot;La cantidad de jugadores debe estar entre &quot; + MIN_PLAYERS
+                            + &quot; y &quot; + MAX_PLAYERS + &quot;, recibido: &quot; + playerCount);
+        }
+<span class="fc" id="L223">    }</span>
+
+    private static void validateDeckRange(int deckCount) {
+<span class="fc bfc" id="L226" title="All 4 branches covered.">        if (deckCount &lt; MIN_DECKS || deckCount &gt; MAX_DECKS) {</span>
+<span class="fc" id="L227">            throw new IllegalArgumentException(</span>
+                    &quot;La cantidad de barajas debe estar entre &quot; + MIN_DECKS
+                            + &quot; y &quot; + MAX_DECKS + &quot;, recibido: &quot; + deckCount);
+        }
+<span class="fc" id="L231">    }</span>
+
+    private static void validateApuntadoCloseLimit(int limit) {
+<span class="fc bfc" id="L234" title="All 4 branches covered.">        if (limit &lt; MIN_APUNTADO_CLOSE_LIMIT || limit &gt; MAX_APUNTADO_CLOSE_LIMIT) {</span>
+<span class="fc" id="L235">            throw new IllegalArgumentException(</span>
+                    &quot;El límite de cierre de Apuntado debe estar entre &quot; + MIN_APUNTADO_CLOSE_LIMIT
+                            + &quot; y &quot; + MAX_APUNTADO_CLOSE_LIMIT + &quot;, recibido: &quot; + limit);
+        }
+<span class="fc" id="L239">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

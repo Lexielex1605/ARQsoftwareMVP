@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RoomRuntime.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.gameplay.orchestrator</a> &gt; <span class="el_source">RoomRuntime.java</span></div><h1>RoomRuntime.java</h1><pre class="source lang-java linenums">package app.gameplay.orchestrator;
+
+import app.core.Card;
+import app.core.CardBack;
+import app.core.GameConfig;
+import app.deck.service.IDeckService;
+import app.player.Player;
+import app.scoring.service.IScoreService;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Estado en memoria de una sala en ejecución (baraja activa, manos, turno y resumen de ronda).
+ * Encapsula la mutación controlada de rondas bajo el monitor de sincronización del orquestador.
+ */
+final class RoomRuntime {
+
+    private final IDeckService deckService;
+    private final IScoreService scoreService;
+<span class="fc" id="L25">    private final Map&lt;String, List&lt;Card&gt;&gt; hands = new LinkedHashMap&lt;&gt;();</span>
+
+<span class="fc" id="L27">    private List&lt;String&gt; turnOrder = List.of();</span>
+<span class="fc" id="L28">    private int roundNumber = 0;</span>
+<span class="fc" id="L29">    private int currentTurnIndex = 0;</span>
+<span class="fc" id="L30">    private int roundStarterCursor = 0;</span>
+<span class="fc" id="L31">    private TurnPhase turnPhase = TurnPhase.WAITING_START;</span>
+    private String forbiddenDiscardCardId;
+    private RoundSummary lastRoundSummary;
+
+<span class="fc" id="L35">    RoomRuntime(IDeckService deckService, IScoreService scoreService) {</span>
+<span class="fc" id="L36">        this.deckService = Objects.requireNonNull(deckService, &quot;El servicio de mazo no puede ser nulo&quot;);</span>
+<span class="fc" id="L37">        this.scoreService = Objects.requireNonNull(scoreService, &quot;El servicio de puntaje no puede ser nulo&quot;);</span>
+<span class="fc" id="L38">    }</span>
+
+    IDeckService getDeckService() {
+<span class="fc" id="L41">        return deckService;</span>
+    }
+
+    IScoreService getScoreService() {
+<span class="fc" id="L45">        return scoreService;</span>
+    }
+
+    int getRoundNumber() {
+<span class="fc" id="L49">        return roundNumber;</span>
+    }
+
+    TurnPhase getTurnPhase() {
+<span class="fc" id="L53">        return turnPhase;</span>
+    }
+
+    String getForbiddenDiscardCardId() {
+<span class="fc" id="L57">        return forbiddenDiscardCardId;</span>
+    }
+
+    RoundSummary getLastRoundSummary() {
+<span class="fc" id="L61">        return lastRoundSummary;</span>
+    }
+
+    String getCurrentTurnPlayerId() {
+<span class="pc bpc" id="L65" title="1 of 4 branches missed.">        if (turnOrder.isEmpty() || turnPhase == TurnPhase.FINISHED) {</span>
+<span class="fc" id="L66">            return null;</span>
+        }
+<span class="fc" id="L68">        return turnOrder.get(currentTurnIndex);</span>
+    }
+
+    List&lt;Card&gt; getHandCopy(String playerId) {
+<span class="fc" id="L72">        List&lt;Card&gt; hand = hands.get(playerId);</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">        return hand == null ? List.of() : List.copyOf(hand);</span>
+    }
+
+    List&lt;CardBack&gt; getHandBacks(String playerId) {
+<span class="fc" id="L77">        List&lt;Card&gt; hand = hands.get(playerId);</span>
+<span class="pc bpc" id="L78" title="1 of 4 branches missed.">        if (hand == null || hand.isEmpty()) {</span>
+<span class="fc" id="L79">            return List.of();</span>
+        }
+<span class="fc" id="L81">        List&lt;CardBack&gt; backs = new ArrayList&lt;&gt;(hand.size());</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        for (Card card : hand) {</span>
+<span class="fc" id="L83">            backs.add(card.back());</span>
+<span class="fc" id="L84">        }</span>
+<span class="fc" id="L85">        return Collections.unmodifiableList(backs);</span>
+    }
+
+    List&lt;String&gt; getActiveRoundPlayerIds() {
+<span class="fc" id="L89">        return List.copyOf(turnOrder);</span>
+    }
+
+    void startNextRound(List&lt;Player&gt; activePlayers, GameConfig config) {
+<span class="fc" id="L93">        roundNumber++;</span>
+<span class="fc" id="L94">        deckService.initialize(config);</span>
+<span class="fc" id="L95">        hands.clear();</span>
+
+<span class="fc" id="L97">        List&lt;String&gt; order = new ArrayList&lt;&gt;(activePlayers.size());</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">        for (Player player : activePlayers) {</span>
+<span class="fc" id="L99">            order.add(player.getPlayerId());</span>
+<span class="fc" id="L100">            hands.put(player.getPlayerId(), new ArrayList&lt;&gt;(deckService.dealHand(GameConfig.HAND_SIZE)));</span>
+<span class="fc" id="L101">        }</span>
+<span class="fc" id="L102">        deckService.discard(deckService.drawFromDeck());</span>
+
+<span class="fc" id="L104">        this.turnOrder = List.copyOf(order);</span>
+<span class="fc" id="L105">        this.currentTurnIndex = roundStarterCursor % turnOrder.size();</span>
+<span class="fc" id="L106">        this.roundStarterCursor++;</span>
+<span class="fc" id="L107">        this.turnPhase = TurnPhase.MUST_DRAW;</span>
+<span class="fc" id="L108">        this.forbiddenDiscardCardId = null;</span>
+<span class="fc" id="L109">    }</span>
+
+    void addCardToHand(String playerId, Card card, boolean drawnFromDiscard) {
+<span class="fc" id="L112">        requirePlayerHand(playerId).add(card);</span>
+<span class="fc" id="L113">        this.turnPhase = TurnPhase.MUST_DISCARD;</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        this.forbiddenDiscardCardId = drawnFromDiscard ? card.id() : null;</span>
+<span class="fc" id="L115">    }</span>
+
+    Card removeCardFromHand(String playerId, String cardId) {
+<span class="fc" id="L118">        List&lt;Card&gt; hand = requirePlayerHand(playerId);</span>
+<span class="fc" id="L119">        int index = findCardIndex(hand, cardId);</span>
+<span class="pc bpc" id="L120" title="1 of 2 branches missed.">        if (index &lt; 0) {</span>
+<span class="nc" id="L121">            throw new IllegalArgumentException(</span>
+                    &quot;La carta '&quot; + cardId + &quot;' no se encuentra en la mano del jugador &quot; + playerId);
+        }
+<span class="fc" id="L124">        return hand.remove(index);</span>
+    }
+
+    void advanceTurn() {
+<span class="fc" id="L128">        currentTurnIndex = (currentTurnIndex + 1) % turnOrder.size();</span>
+<span class="fc" id="L129">        turnPhase = TurnPhase.MUST_DRAW;</span>
+<span class="fc" id="L130">        forbiddenDiscardCardId = null;</span>
+<span class="fc" id="L131">    }</span>
+
+    void removePlayer(String playerId) {
+<span class="fc" id="L134">        hands.remove(playerId);</span>
+<span class="fc" id="L135">        int idx = turnOrder.indexOf(playerId);</span>
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        if (idx &lt; 0) {</span>
+<span class="nc" id="L137">            return;</span>
+        }
+<span class="fc" id="L139">        List&lt;String&gt; updated = new ArrayList&lt;&gt;(turnOrder);</span>
+<span class="fc" id="L140">        updated.remove(idx);</span>
+<span class="fc" id="L141">        this.turnOrder = List.copyOf(updated);</span>
+
+<span class="pc bpc" id="L143" title="1 of 2 branches missed.">        if (turnOrder.isEmpty()) {</span>
+<span class="nc" id="L144">            currentTurnIndex = 0;</span>
+<span class="nc" id="L145">            forbiddenDiscardCardId = null;</span>
+<span class="nc" id="L146">            return;</span>
+        }
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        if (idx &lt; currentTurnIndex) {</span>
+<span class="fc" id="L149">            currentTurnIndex--;</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        } else if (idx == currentTurnIndex) {</span>
+<span class="fc" id="L151">            currentTurnIndex = currentTurnIndex % turnOrder.size();</span>
+<span class="fc" id="L152">            turnPhase = TurnPhase.MUST_DRAW;</span>
+<span class="fc" id="L153">            forbiddenDiscardCardId = null;</span>
+        }
+<span class="fc" id="L155">    }</span>
+
+    void recordRoundSummary(RoundSummary summary) {
+<span class="fc" id="L158">        this.lastRoundSummary = summary;</span>
+<span class="fc" id="L159">    }</span>
+
+    void markFinished(RoundSummary summary) {
+<span class="fc" id="L162">        this.lastRoundSummary = summary;</span>
+<span class="fc" id="L163">        this.turnPhase = TurnPhase.FINISHED;</span>
+<span class="fc" id="L164">        this.forbiddenDiscardCardId = null;</span>
+<span class="fc" id="L165">    }</span>
+
+    private List&lt;Card&gt; requirePlayerHand(String playerId) {
+<span class="fc" id="L168">        List&lt;Card&gt; hand = hands.get(playerId);</span>
+<span class="pc bpc" id="L169" title="1 of 2 branches missed.">        if (hand == null) {</span>
+<span class="nc" id="L170">            throw new IllegalStateException(&quot;El jugador &quot; + playerId + &quot; no tiene mano activa en esta ronda&quot;);</span>
+        }
+<span class="fc" id="L172">        return hand;</span>
+    }
+
+    private int findCardIndex(List&lt;Card&gt; hand, String cardId) {
+<span class="fc" id="L176">        Objects.requireNonNull(cardId, &quot;El cardId no puede ser nulo&quot;);</span>
+<span class="pc bpc" id="L177" title="1 of 2 branches missed.">        for (int i = 0; i &lt; hand.size(); i++) {</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">            if (hand.get(i).id().equals(cardId)) {</span>
+<span class="fc" id="L179">                return i;</span>
+            }
+        }
+<span class="nc" id="L182">        return -1;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

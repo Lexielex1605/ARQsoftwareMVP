@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OpponentView.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.gameplay.orchestrator</a> &gt; <span class="el_source">OpponentView.java</span></div><h1>OpponentView.java</h1><pre class="source lang-java linenums">package app.gameplay.orchestrator;
+
+import app.core.CardBack;
+import app.player.ParticipantStatus;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Vista segura de un jugador para otros participantes: solo expone cantidad de cartas
+ * y colores de reverso (rojo/azul), nunca las caras reales de las cartas.
+ */
+public record OpponentView(
+        String playerId,
+        String name,
+        int seatIndex,
+        int accumulatedScore,
+        ParticipantStatus status,
+        boolean connected,
+        boolean host,
+        int cardCount,
+        List&lt;CardBack&gt; cardBacks
+) {
+<span class="fc" id="L24">    public OpponentView {</span>
+<span class="fc" id="L25">        Objects.requireNonNull(playerId, &quot;El playerId no puede ser nulo&quot;);</span>
+<span class="fc" id="L26">        Objects.requireNonNull(name, &quot;El nombre no puede ser nulo&quot;);</span>
+<span class="fc" id="L27">        Objects.requireNonNull(status, &quot;El estado no puede ser nulo&quot;);</span>
+<span class="fc" id="L28">        Objects.requireNonNull(cardBacks, &quot;Los reversos no pueden ser nulos&quot;);</span>
+<span class="fc" id="L29">        cardBacks = List.copyOf(cardBacks);</span>
+<span class="fc" id="L30">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

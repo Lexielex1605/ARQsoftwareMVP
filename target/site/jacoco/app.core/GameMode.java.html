@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GameMode.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.core</a> &gt; <span class="el_source">GameMode.java</span></div><h1>GameMode.java</h1><pre class="source lang-java linenums">package app.core;
+
+/**
+ * Modalidades de juego soportadas por el motor de reglas:
+ * - CLASSIC: modalidad Clásica / Regular (bonos de -10 a -25 pts).
+ * - APUNTADO: modalidad Apuntado a 101 (3 ternas + sobrante &lt; 5 pts).
+ * - MIXED: modalidad Mixta donde el jugador elige al cerrar si valida como Regular (CLASSIC) o Apuntado.
+ */
+<span class="fc" id="L9">public enum GameMode {</span>
+<span class="fc" id="L10">    CLASSIC(&quot;Clásica (Regular)&quot;),</span>
+<span class="fc" id="L11">    APUNTADO(&quot;Apuntado&quot;),</span>
+<span class="fc" id="L12">    MIXED(&quot;Mixto&quot;);</span>
+
+    private final String displayName;
+
+<span class="fc" id="L16">    GameMode(String displayName) {</span>
+<span class="fc" id="L17">        this.displayName = displayName;</span>
+<span class="fc" id="L18">    }</span>
+
+    public String getDisplayName() {
+<span class="fc" id="L21">        return displayName;</span>
+    }
+
+    public boolean requiresCloseModeSelection() {
+<span class="pc bpc" id="L25" title="1 of 2 branches missed.">        return this == MIXED;</span>
+    }
+
+    public boolean isConcreteCloseMode() {
+<span class="fc bfc" id="L29" title="All 4 branches covered.">        return this == CLASSIC || this == APUNTADO;</span>
+    }
+
+    /**
+     * Resuelve la modalidad concreta (CLASSIC o APUNTADO) que debe usarse al declarar cierre.
+     */
+    public GameMode resolveCloseMode(GameMode requestedCloseMode) {
+<span class="fc bfc" id="L36" title="All 2 branches covered.">        if (this == MIXED) {</span>
+<span class="fc bfc" id="L37" title="All 4 branches covered.">            if (requestedCloseMode == null || !requestedCloseMode.isConcreteCloseMode()) {</span>
+<span class="fc" id="L38">                throw new IllegalArgumentException(</span>
+                        &quot;En modo Mixto debes elegir la modalidad de cierre: CLASSIC (Regular) o APUNTADO&quot;);
+            }
+<span class="fc" id="L41">            return requestedCloseMode;</span>
+        }
+<span class="fc bfc" id="L43" title="All 4 branches covered.">        if (requestedCloseMode != null &amp;&amp; requestedCloseMode != this) {</span>
+<span class="fc" id="L44">            throw new IllegalArgumentException(</span>
+                    &quot;La sala está configurada en modalidad &quot; + this
+                            + &quot; y no admite cierre por &quot; + requestedCloseMode);
+        }
+<span class="fc" id="L48">        return this;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Rank.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.core</a> &gt; <span class="el_source">Rank.java</span></div><h1>Rank.java</h1><pre class="source lang-java linenums">package app.core;
+
+/**
+ * Rangos de carta ordenados de As (1) a Rey (13), más el comodín JOKER (0).
+ * El código de archivo coincide exactamente con los recursos PNG en static/assets/cards/.
+ */
+<span class="fc" id="L7">public enum Rank {</span>
+<span class="fc" id="L8">    ACE(1, &quot;A&quot;),</span>
+<span class="fc" id="L9">    TWO(2, &quot;02&quot;),</span>
+<span class="fc" id="L10">    THREE(3, &quot;03&quot;),</span>
+<span class="fc" id="L11">    FOUR(4, &quot;04&quot;),</span>
+<span class="fc" id="L12">    FIVE(5, &quot;05&quot;),</span>
+<span class="fc" id="L13">    SIX(6, &quot;06&quot;),</span>
+<span class="fc" id="L14">    SEVEN(7, &quot;07&quot;),</span>
+<span class="fc" id="L15">    EIGHT(8, &quot;08&quot;),</span>
+<span class="fc" id="L16">    NINE(9, &quot;09&quot;),</span>
+<span class="fc" id="L17">    TEN(10, &quot;10&quot;),</span>
+<span class="fc" id="L18">    JACK(11, &quot;J&quot;),</span>
+<span class="fc" id="L19">    QUEEN(12, &quot;Q&quot;),</span>
+<span class="fc" id="L20">    KING(13, &quot;K&quot;),</span>
+<span class="fc" id="L21">    JOKER(0, &quot;joker&quot;);</span>
+
+    private final int order;
+    private final String fileCode;
+
+<span class="fc" id="L26">    Rank(int order, String fileCode) {</span>
+<span class="fc" id="L27">        this.order = order;</span>
+<span class="fc" id="L28">        this.fileCode = fileCode;</span>
+<span class="fc" id="L29">    }</span>
+
+    public int getOrder() {
+<span class="fc" id="L32">        return order;</span>
+    }
+
+    public String getFileCode() {
+<span class="fc" id="L36">        return fileCode;</span>
+    }
+
+    public boolean isStandard() {
+<span class="fc bfc" id="L40" title="All 2 branches covered.">        return this != JOKER;</span>
+    }
+
+    public boolean isJoker() {
+<span class="fc bfc" id="L44" title="All 2 branches covered.">        return this == JOKER;</span>
+    }
+
+    public boolean isFaceCard() {
+<span class="nc bnc" id="L48" title="All 6 branches missed.">        return this == JACK || this == QUEEN || this == KING;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

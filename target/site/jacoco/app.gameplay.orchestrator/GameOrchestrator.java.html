@@ -1,0 +1,533 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GameOrchestrator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">juego-cartas-monolito-modular</a> &gt; <a href="index.source.html" class="el_package">app.gameplay.orchestrator</a> &gt; <span class="el_source">GameOrchestrator.java</span></div><h1>GameOrchestrator.java</h1><pre class="source lang-java linenums">package app.gameplay.orchestrator;
+
+import app.core.Card;
+import app.core.CardBack;
+import app.core.GameConfig;
+import app.core.GameMode;
+import app.deck.service.IDeckService;
+import app.player.JoinResult;
+import app.player.MatchStatus;
+import app.player.Player;
+import app.player.RoomSession;
+import app.player.service.IPlayerService;
+import app.rules.engine.CloseEvaluation;
+import app.rules.engine.IRuleEngine;
+import app.scoring.service.IScoreService;
+import app.scoring.service.RoundHistoryEntry;
+import app.scoring.service.RoundScoreResult;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
+/**
+ * Mediador central y síncrono de partidas (RG-01, RG-03).
+ * Coordina exclusivamente interfaces de los módulos colaterales (IDeckService, IRuleEngine,
+ * IScoreService, IPlayerService) sin que dichos módulos se comuniquen entre sí.
+ */
+public final class GameOrchestrator implements IGameController {
+
+    private final Supplier&lt;IDeckService&gt; deckServiceFactory;
+    private final IRuleEngine ruleEngine;
+    private final Supplier&lt;IScoreService&gt; scoreServiceFactory;
+    private final IPlayerService playerService;
+<span class="fc" id="L40">    private final Map&lt;String, RoomRuntime&gt; activeRooms = new ConcurrentHashMap&lt;&gt;();</span>
+
+    public GameOrchestrator(
+            Supplier&lt;IDeckService&gt; deckServiceFactory,
+            IRuleEngine ruleEngine,
+            Supplier&lt;IScoreService&gt; scoreServiceFactory,
+            IPlayerService playerService
+<span class="fc" id="L47">    ) {</span>
+<span class="fc" id="L48">        this.deckServiceFactory = Objects.requireNonNull(deckServiceFactory, &quot;deckServiceFactory no puede ser nulo&quot;);</span>
+<span class="fc" id="L49">        this.ruleEngine = Objects.requireNonNull(ruleEngine, &quot;ruleEngine no puede ser nulo&quot;);</span>
+<span class="fc" id="L50">        this.scoreServiceFactory = Objects.requireNonNull(scoreServiceFactory, &quot;scoreServiceFactory no puede ser nulo&quot;);</span>
+<span class="fc" id="L51">        this.playerService = Objects.requireNonNull(playerService, &quot;playerService no puede ser nulo&quot;);</span>
+<span class="fc" id="L52">    }</span>
+
+    @Override
+    public JoinResult createRoom(String hostName, GameConfig config) {
+<span class="fc" id="L56">        return playerService.createRoom(hostName, config);</span>
+    }
+
+    @Override
+    public JoinResult joinRoom(String roomCode, String playerName) {
+<span class="fc" id="L61">        return playerService.joinRoom(roomCode, playerName);</span>
+    }
+
+    @Override
+    public SessionTicket createRoomSession(String hostName, GameConfig config) {
+<span class="fc" id="L66">        return toSessionTicket(createRoom(hostName, config));</span>
+    }
+
+    @Override
+    public SessionTicket joinRoomSession(String roomCode, String playerName) {
+<span class="fc" id="L71">        return toSessionTicket(joinRoom(roomCode, playerName));</span>
+    }
+
+    @Override
+    public SessionTicket reconnectSession(String roomCode, String sessionToken, String playerId) {
+<span class="fc" id="L76">        String code = normalizeCode(roomCode);</span>
+<span class="pc bpc" id="L77" title="2 of 4 branches missed.">        Player player = (sessionToken != null &amp;&amp; !sessionToken.isBlank())</span>
+<span class="fc" id="L78">                ? reconnect(code, sessionToken)</span>
+<span class="pc" id="L79">                : reconnectByPlayerId(code, playerId);</span>
+<span class="fc" id="L80">        RoomSession room = playerService.getRoom(code);</span>
+<span class="fc" id="L81">        return new SessionTicket(</span>
+<span class="fc" id="L82">                room.matchId(),</span>
+<span class="fc" id="L83">                room.roomCode(),</span>
+<span class="fc" id="L84">                player.getPlayerId(),</span>
+<span class="fc" id="L85">                player.getName(),</span>
+<span class="fc" id="L86">                player.getSessionToken(),</span>
+<span class="fc" id="L87">                player.getSeatIndex(),</span>
+<span class="fc" id="L88">                player.isHost(),</span>
+<span class="fc" id="L89">                room.config()</span>
+        );
+    }
+
+    @Override
+    public RoomOverview getRoomOverview(String roomCode) {
+<span class="fc" id="L95">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L96">        RoomSession room = playerService.getRoom(code);</span>
+<span class="fc" id="L97">        RoomRuntime runtime = activeRooms.get(code);</span>
+<span class="pc bpc" id="L98" title="1 of 2 branches missed.">        List&lt;OpponentView&gt; players = (runtime != null)</span>
+<span class="nc" id="L99">                ? buildOpponentViews(room.players(), runtime)</span>
+<span class="fc" id="L100">                : buildLobbyOpponentViews(room.players());</span>
+<span class="fc" id="L101">        int activeCount = (int) room.players().stream().filter(Player::isActive).count();</span>
+<span class="pc bpc" id="L102" title="2 of 4 branches missed.">        boolean canStart = room.status() == MatchStatus.ESPERANDO</span>
+                &amp;&amp; activeCount &gt;= GameConfig.MIN_PLAYERS
+<span class="pc bnc" id="L104" title="All 2 branches missed.">                &amp;&amp; room.config().isDeckCountSufficientFor(activeCount);</span>
+<span class="fc" id="L105">        return new RoomOverview(</span>
+<span class="fc" id="L106">                room.matchId(),</span>
+<span class="fc" id="L107">                room.roomCode(),</span>
+<span class="fc" id="L108">                room.status().name(),</span>
+<span class="fc" id="L109">                room.config(),</span>
+<span class="fc" id="L110">                room.players().size(),</span>
+<span class="fc" id="L111">                room.config().getMaxPlayers(),</span>
+                canStart,
+                players
+        );
+    }
+
+    @Override
+    public Player reconnect(String roomCode, String sessionToken) {
+<span class="fc" id="L119">        return playerService.reconnect(roomCode, sessionToken);</span>
+    }
+
+    @Override
+    public Player reconnectByPlayerId(String roomCode, String playerId) {
+<span class="nc" id="L124">        return playerService.reconnectByPlayerId(roomCode, playerId);</span>
+    }
+
+    @Override
+    public void disconnect(String roomCode, String playerId) {
+<span class="fc" id="L129">        playerService.disconnect(roomCode, playerId);</span>
+<span class="fc" id="L130">    }</span>
+
+    @Override
+    public LeaveResult leaveRoom(String roomCode, String playerId) {
+<span class="fc" id="L134">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L135">        Player left = playerService.abandonRoom(code, playerId);</span>
+<span class="fc" id="L136">        RoomSession room = playerService.getRoom(code);</span>
+<span class="fc" id="L137">        RoomRuntime runtime = activeRooms.get(code);</span>
+
+<span class="pc bpc" id="L139" title="2 of 4 branches missed.">        if (runtime == null || room.status() != MatchStatus.EN_CURSO) {</span>
+<span class="nc" id="L140">            return new LeaveResult(</span>
+<span class="nc" id="L141">                    code, left.getPlayerId(), left.getName(),</span>
+                    false, null, null,
+<span class="nc" id="L143">                    left.getName() + &quot; abandonó la sala&quot;, null</span>
+            );
+        }
+
+<span class="fc" id="L147">        synchronized (runtime) {</span>
+<span class="fc" id="L148">            runtime.removePlayer(playerId);</span>
+<span class="fc" id="L149">            return evaluatePostAbandonment(code, runtime, left);</span>
+        }
+    }
+
+    @Override
+    public void updateConfig(String roomCode, String requesterPlayerId, GameConfig newConfig) {
+<span class="nc" id="L155">        playerService.updateConfig(roomCode, requesterPlayerId, newConfig);</span>
+<span class="nc" id="L156">    }</span>
+
+    @Override
+    public PlayerGameView startGame(String roomCode, String requesterPlayerId) {
+<span class="fc" id="L160">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L161">        RoomSession room = playerService.getRoom(code);</span>
+<span class="fc" id="L162">        verifyHost(room, requesterPlayerId);</span>
+<span class="fc" id="L163">        playerService.validateCanStart(code);</span>
+
+<span class="fc" id="L165">        RoomRuntime runtime = new RoomRuntime(deckServiceFactory.get(), scoreServiceFactory.get());</span>
+<span class="fc" id="L166">        synchronized (runtime) {</span>
+<span class="fc" id="L167">            registerPlayersInScoreService(runtime.getScoreService(), room.players());</span>
+<span class="fc" id="L168">            playerService.markMatchStarted(code);</span>
+<span class="fc" id="L169">            List&lt;Player&gt; activePlayers = playerService.getActivePlayers(code);</span>
+<span class="fc" id="L170">            runtime.startNextRound(activePlayers, room.config());</span>
+<span class="fc" id="L171">            activeRooms.put(code, runtime);</span>
+<span class="fc" id="L172">            return buildPlayerView(playerService.getRoom(code), runtime, requesterPlayerId);</span>
+        }
+    }
+
+    @Override
+    public PlayerGameView drawFromDeck(String roomCode, String playerId) {
+<span class="fc" id="L178">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L179">        RoomRuntime runtime = requireRuntime(code);</span>
+<span class="fc" id="L180">        synchronized (runtime) {</span>
+<span class="fc" id="L181">            verifyTurnAndPhase(runtime, playerId, TurnPhase.MUST_DRAW);</span>
+<span class="fc" id="L182">            Card drawn = runtime.getDeckService().drawFromDeck();</span>
+<span class="fc" id="L183">            runtime.addCardToHand(playerId, drawn, false);</span>
+<span class="fc" id="L184">            return buildPlayerView(playerService.getRoom(code), runtime, playerId);</span>
+        }
+    }
+
+    @Override
+    public PlayerGameView drawFromDiscard(String roomCode, String playerId) {
+<span class="fc" id="L190">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L191">        RoomRuntime runtime = requireRuntime(code);</span>
+<span class="fc" id="L192">        synchronized (runtime) {</span>
+<span class="fc" id="L193">            verifyTurnAndPhase(runtime, playerId, TurnPhase.MUST_DRAW);</span>
+<span class="fc" id="L194">            Card drawn = runtime.getDeckService().drawFromDiscard();</span>
+<span class="fc" id="L195">            runtime.addCardToHand(playerId, drawn, true);</span>
+<span class="fc" id="L196">            return buildPlayerView(playerService.getRoom(code), runtime, playerId);</span>
+        }
+    }
+
+    @Override
+    public PlayerGameView discard(String roomCode, String playerId, String cardId) {
+<span class="fc" id="L202">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L203">        RoomRuntime runtime = requireRuntime(code);</span>
+<span class="fc" id="L204">        synchronized (runtime) {</span>
+<span class="fc" id="L205">            verifyTurnAndPhase(runtime, playerId, TurnPhase.MUST_DISCARD);</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">            if (Objects.equals(cardId, runtime.getForbiddenDiscardCardId())) {</span>
+<span class="fc" id="L207">                throw new IllegalStateException(</span>
+                        &quot;No puedes descartar la misma carta que acabas de tomar del pozo de descarte&quot;);
+            }
+<span class="fc" id="L210">            Card discarded = runtime.removeCardFromHand(playerId, cardId);</span>
+<span class="fc" id="L211">            runtime.getDeckService().discard(discarded);</span>
+<span class="fc" id="L212">            runtime.advanceTurn();</span>
+<span class="fc" id="L213">            return buildPlayerView(playerService.getRoom(code), runtime, playerId);</span>
+        }
+    }
+
+    @Override
+    public RoundSummary declareClose(String roomCode, String playerId, String optionalDiscardCardId) {
+<span class="fc" id="L219">        return declareClose(roomCode, playerId, optionalDiscardCardId, null);</span>
+    }
+
+    @Override
+    public RoundSummary declareClose(
+            String roomCode,
+            String playerId,
+            String optionalDiscardCardId,
+            GameMode requestedCloseMode
+    ) {
+<span class="fc" id="L229">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L230">        RoomRuntime runtime = requireRuntime(code);</span>
+<span class="fc" id="L231">        synchronized (runtime) {</span>
+<span class="fc" id="L232">            RoomSession room = playerService.getRoom(code);</span>
+<span class="fc" id="L233">            verifyPlayerTurnForClose(room, runtime, playerId);</span>
+<span class="fc bfc" id="L234" title="All 2 branches covered.">            if (runtime.getTurnPhase() != TurnPhase.MUST_DRAW) {</span>
+<span class="fc" id="L235">                throw new IllegalStateException(</span>
+                        &quot;No puedes declarar cierre después de haber robado una carta; debes descartar y declarar cierre al inicio de tu próximo turno&quot;);
+            }
+
+<span class="fc" id="L239">            GameMode effectiveCloseMode = room.config().getGameMode().resolveCloseMode(requestedCloseMode);</span>
+<span class="fc" id="L240">            List&lt;Card&gt; candidateHand = runtime.getHandCopy(playerId);</span>
+<span class="fc" id="L241">            CloseEvaluation evaluation = ruleEngine.evaluateClose(candidateHand, room.config(), effectiveCloseMode);</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">            if (!evaluation.canClose()) {</span>
+<span class="fc" id="L243">                throw new IllegalStateException(</span>
+<span class="fc" id="L244">                        &quot;Cierre inválido para modalidad &quot; + effectiveCloseMode.getDisplayName()</span>
+<span class="fc" id="L245">                                + &quot; (sobrante actual: &quot; + evaluation.partition().deadwoodPoints() + &quot; pts)&quot;);</span>
+            }
+
+<span class="fc" id="L248">            Map&lt;String, List&lt;Card&gt;&gt; opponentDeadwood = collectOpponentDeadwood(runtime, playerId, room.config());</span>
+<span class="fc" id="L249">            Map&lt;String, RoundScoreResult&gt; settled = runtime.getScoreService().settleAndPersistRound(</span>
+<span class="fc" id="L250">                    room.matchId(),</span>
+<span class="fc" id="L251">                    runtime.getRoundNumber(),</span>
+                    playerId,
+<span class="fc" id="L253">                    evaluation.closeType(),</span>
+<span class="fc" id="L254">                    evaluation.closeBonus(),</span>
+                    opponentDeadwood,
+<span class="fc" id="L256">                    room.config()</span>
+            );
+
+<span class="fc" id="L259">            return finalizeRoundOrMatch(code, runtime, playerId, evaluation, settled);</span>
+        }
+    }
+
+    @Override
+    public PlayerGameView getPlayerView(String roomCode, String viewerPlayerId) {
+<span class="fc" id="L265">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L266">        RoomSession room = playerService.getRoom(code);</span>
+<span class="fc" id="L267">        verifyMember(room, viewerPlayerId);</span>
+<span class="fc" id="L268">        RoomRuntime runtime = activeRooms.get(code);</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">        if (runtime == null) {</span>
+<span class="fc" id="L270">            return buildLobbyView(room, viewerPlayerId);</span>
+        }
+<span class="fc" id="L272">        synchronized (runtime) {</span>
+<span class="fc" id="L273">            return buildPlayerView(room, runtime, viewerPlayerId);</span>
+        }
+    }
+
+    @Override
+    public RoomSession getRoomSession(String roomCode) {
+<span class="fc" id="L279">        return playerService.getRoom(normalizeCode(roomCode));</span>
+    }
+
+    @Override
+    public List&lt;RoundHistoryEntry&gt; getRoundHistory(String roomCode) {
+<span class="fc" id="L284">        String code = normalizeCode(roomCode);</span>
+<span class="fc" id="L285">        RoomSession room = playerService.getRoom(code);</span>
+<span class="fc" id="L286">        RoomRuntime runtime = activeRooms.get(code);</span>
+<span class="pc bpc" id="L287" title="1 of 2 branches missed.">        IScoreService scoreService = runtime != null ? runtime.getScoreService() : scoreServiceFactory.get();</span>
+<span class="fc" id="L288">        return scoreService.getRoundHistory(room.matchId());</span>
+    }
+
+    private Map&lt;String, List&lt;Card&gt;&gt; collectOpponentDeadwood(
+            RoomRuntime runtime,
+            String winnerId,
+            GameConfig config
+    ) {
+<span class="fc" id="L296">        Map&lt;String, List&lt;Card&gt;&gt; deadwoodByPlayer = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        for (String participantId : runtime.getActiveRoundPlayerIds()) {</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">            if (participantId.equals(winnerId)) {</span>
+<span class="fc" id="L299">                continue;</span>
+            }
+<span class="fc" id="L301">            List&lt;Card&gt; hand = runtime.getHandCopy(participantId);</span>
+<span class="fc" id="L302">            deadwoodByPlayer.put(participantId, ruleEngine.evaluateHand(hand, config).deadwood());</span>
+<span class="fc" id="L303">        }</span>
+<span class="fc" id="L304">        return deadwoodByPlayer;</span>
+    }
+
+    private LeaveResult evaluatePostAbandonment(String roomCode, RoomRuntime runtime, Player left) {
+<span class="fc" id="L308">        List&lt;Player&gt; remainingActive = playerService.getActivePlayers(roomCode);</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        if (remainingActive.size() == 1) {</span>
+<span class="fc" id="L310">            Player winner = remainingActive.get(0);</span>
+<span class="fc" id="L311">            playerService.markMatchFinished(roomCode, winner.getPlayerId());</span>
+<span class="fc" id="L312">            List&lt;RoundScoreResult&gt; standings = buildStandingsSnapshot(playerService.getRoom(roomCode).players());</span>
+<span class="fc" id="L313">            RoundSummary victorySummary = new RoundSummary(</span>
+<span class="fc" id="L314">                    runtime.getRoundNumber(),</span>
+<span class="fc" id="L315">                    winner.getPlayerId(),</span>
+                    &quot;VICTORIA_POR_ABANDONO&quot;,
+                    0,
+                    standings,
+                    true,
+<span class="fc" id="L320">                    winner.getPlayerId()</span>
+            );
+<span class="fc" id="L322">            runtime.markFinished(victorySummary);</span>
+<span class="fc" id="L323">            return new LeaveResult(</span>
+<span class="fc" id="L324">                    roomCode, left.getPlayerId(), left.getName(),</span>
+<span class="fc" id="L325">                    true, winner.getPlayerId(), winner.getName(),</span>
+<span class="fc" id="L326">                    left.getName() + &quot; abandonó la partida. ¡Victoria por abandono para &quot; + winner.getName() + &quot;!&quot;,</span>
+                    victorySummary
+            );
+        }
+<span class="pc bpc" id="L330" title="1 of 2 branches missed.">        if (remainingActive.isEmpty()) {</span>
+<span class="nc" id="L331">            playerService.markMatchFinished(roomCode, null);</span>
+<span class="nc" id="L332">            runtime.markFinished(null);</span>
+<span class="nc" id="L333">            return new LeaveResult(</span>
+<span class="nc" id="L334">                    roomCode, left.getPlayerId(), left.getName(),</span>
+                    true, null, null,
+<span class="nc" id="L336">                    left.getName() + &quot; abandonó la partida. Todos los jugadores abandonaron.&quot;,</span>
+                    null
+            );
+        }
+<span class="fc" id="L340">        return new LeaveResult(</span>
+<span class="fc" id="L341">                roomCode, left.getPlayerId(), left.getName(),</span>
+                false, null, null,
+<span class="fc" id="L343">                left.getName() + &quot; abandonó la partida. El juego continúa con el resto de jugadores.&quot;,</span>
+                null
+        );
+    }
+
+    private List&lt;RoundScoreResult&gt; buildStandingsSnapshot(List&lt;Player&gt; players) {
+<span class="fc" id="L349">        List&lt;RoundScoreResult&gt; snapshot = new ArrayList&lt;&gt;(players.size());</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        for (Player player : players) {</span>
+<span class="fc" id="L351">            snapshot.add(new RoundScoreResult(</span>
+<span class="fc" id="L352">                    player.getPlayerId(),</span>
+                    0,
+<span class="fc" id="L354">                    player.getAccumulatedScore(),</span>
+<span class="fc bfc" id="L355" title="All 2 branches covered.">                    !player.isActive()</span>
+            ));
+<span class="fc" id="L357">        }</span>
+<span class="fc" id="L358">        return snapshot;</span>
+    }
+
+    private RoundSummary finalizeRoundOrMatch(
+            String roomCode,
+            RoomRuntime runtime,
+            String roundWinnerId,
+            CloseEvaluation evaluation,
+            Map&lt;String, RoundScoreResult&gt; settled
+    ) {
+<span class="fc" id="L368">        int finishedRoundNumber = runtime.getRoundNumber();</span>
+<span class="fc" id="L369">        List&lt;Player&gt; remainingActive = playerService.getActivePlayers(roomCode);</span>
+<span class="fc" id="L370">        List&lt;RoundScoreResult&gt; scoreList = List.copyOf(settled.values());</span>
+
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        if (remainingActive.size() &lt;= 1) {</span>
+<span class="fc" id="L373">            String matchWinnerId = resolveMatchWinner(roomCode, remainingActive);</span>
+<span class="fc" id="L374">            playerService.markMatchFinished(roomCode, matchWinnerId);</span>
+<span class="fc" id="L375">            RoundSummary summary = new RoundSummary(</span>
+<span class="fc" id="L376">                    finishedRoundNumber, roundWinnerId, evaluation.closeType(),</span>
+<span class="fc" id="L377">                    evaluation.closeBonus(), scoreList, true, matchWinnerId</span>
+            );
+<span class="fc" id="L379">            runtime.markFinished(summary);</span>
+<span class="fc" id="L380">            return summary;</span>
+        }
+
+<span class="fc" id="L383">        RoundSummary summary = new RoundSummary(</span>
+<span class="fc" id="L384">                finishedRoundNumber, roundWinnerId, evaluation.closeType(),</span>
+<span class="fc" id="L385">                evaluation.closeBonus(), scoreList, false, null</span>
+        );
+<span class="fc" id="L387">        runtime.recordRoundSummary(summary);</span>
+<span class="fc" id="L388">        RoomSession refreshed = playerService.getRoom(roomCode);</span>
+<span class="fc" id="L389">        runtime.startNextRound(remainingActive, refreshed.config());</span>
+<span class="fc" id="L390">        return summary;</span>
+    }
+
+    private String resolveMatchWinner(String roomCode, List&lt;Player&gt; remainingActive) {
+<span class="pc bpc" id="L394" title="1 of 2 branches missed.">        if (remainingActive.size() == 1) {</span>
+<span class="fc" id="L395">            return remainingActive.get(0).getPlayerId();</span>
+        }
+<span class="nc" id="L397">        return playerService.getRoom(roomCode).players().stream()</span>
+<span class="nc" id="L398">                .min(Comparator.comparingInt(Player::getAccumulatedScore))</span>
+<span class="nc" id="L399">                .map(Player::getPlayerId)</span>
+<span class="nc" id="L400">                .orElseThrow(() -&gt; new IllegalStateException(&quot;No hay jugadores registrados en la sala &quot; + roomCode));</span>
+    }
+
+    private PlayerGameView buildPlayerView(RoomSession room, RoomRuntime runtime, String viewerPlayerId) {
+<span class="fc" id="L404">        List&lt;OpponentView&gt; opponentViews = buildOpponentViews(room.players(), runtime);</span>
+<span class="fc" id="L405">        IDeckService deck = runtime.getDeckService();</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        String forbiddenDiscard = Objects.equals(viewerPlayerId, runtime.getCurrentTurnPlayerId())</span>
+<span class="fc bfc" id="L407" title="All 2 branches covered.">                &amp;&amp; runtime.getTurnPhase() == TurnPhase.MUST_DISCARD</span>
+<span class="fc" id="L408">                ? runtime.getForbiddenDiscardCardId()</span>
+<span class="fc" id="L409">                : null;</span>
+<span class="fc" id="L410">        return new PlayerGameView(</span>
+<span class="fc" id="L411">                room.matchId(),</span>
+<span class="fc" id="L412">                room.roomCode(),</span>
+<span class="fc" id="L413">                room.status(),</span>
+<span class="fc" id="L414">                room.config(),</span>
+<span class="fc" id="L415">                runtime.getRoundNumber(),</span>
+<span class="fc" id="L416">                runtime.getCurrentTurnPlayerId(),</span>
+<span class="fc" id="L417">                runtime.getTurnPhase(),</span>
+<span class="fc" id="L418">                deck.remainingDeckSize(),</span>
+<span class="fc" id="L419">                deck.peekDeckBack().orElse(null),</span>
+<span class="fc" id="L420">                deck.peekDiscard().orElse(null),</span>
+                viewerPlayerId,
+<span class="fc" id="L422">                runtime.getHandCopy(viewerPlayerId),</span>
+                forbiddenDiscard,
+                opponentViews,
+<span class="fc" id="L425">                room.winnerId(),</span>
+<span class="fc" id="L426">                runtime.getLastRoundSummary()</span>
+        );
+    }
+
+    private SessionTicket toSessionTicket(JoinResult result) {
+<span class="fc" id="L431">        Player player = result.player();</span>
+<span class="fc" id="L432">        return new SessionTicket(</span>
+<span class="fc" id="L433">                result.matchId(),</span>
+<span class="fc" id="L434">                result.roomCode(),</span>
+<span class="fc" id="L435">                player.getPlayerId(),</span>
+<span class="fc" id="L436">                player.getName(),</span>
+<span class="fc" id="L437">                player.getSessionToken(),</span>
+<span class="fc" id="L438">                player.getSeatIndex(),</span>
+<span class="fc" id="L439">                player.isHost(),</span>
+<span class="fc" id="L440">                result.config()</span>
+        );
+    }
+
+    private PlayerGameView buildLobbyView(RoomSession room, String viewerPlayerId) {
+<span class="fc" id="L445">        return new PlayerGameView(</span>
+<span class="fc" id="L446">                room.matchId(), room.roomCode(), room.status(), room.config(),</span>
+                0, null, TurnPhase.WAITING_START, 0, null, null,
+<span class="fc" id="L448">                viewerPlayerId, List.of(), null, buildLobbyOpponentViews(room.players()), room.winnerId(), null</span>
+        );
+    }
+
+    private List&lt;OpponentView&gt; buildLobbyOpponentViews(List&lt;Player&gt; players) {
+<span class="fc" id="L453">        List&lt;OpponentView&gt; views = new ArrayList&lt;&gt;(players.size());</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        for (Player player : players) {</span>
+<span class="fc" id="L455">            views.add(new OpponentView(</span>
+<span class="fc" id="L456">                    player.getPlayerId(), player.getName(), player.getSeatIndex(),</span>
+<span class="fc" id="L457">                    player.getAccumulatedScore(), player.getStatus(),</span>
+<span class="fc" id="L458">                    player.isConnected(), player.isHost(), 0, List.of()</span>
+            ));
+<span class="fc" id="L460">        }</span>
+<span class="fc" id="L461">        return views;</span>
+    }
+
+    private List&lt;OpponentView&gt; buildOpponentViews(List&lt;Player&gt; players, RoomRuntime runtime) {
+<span class="fc" id="L465">        List&lt;OpponentView&gt; views = new ArrayList&lt;&gt;(players.size());</span>
+<span class="fc bfc" id="L466" title="All 2 branches covered.">        for (Player player : players) {</span>
+<span class="fc" id="L467">            List&lt;CardBack&gt; backs = runtime.getHandBacks(player.getPlayerId());</span>
+<span class="fc" id="L468">            views.add(new OpponentView(</span>
+<span class="fc" id="L469">                    player.getPlayerId(), player.getName(), player.getSeatIndex(),</span>
+<span class="fc" id="L470">                    player.getAccumulatedScore(), player.getStatus(),</span>
+<span class="fc" id="L471">                    player.isConnected(), player.isHost(), backs.size(), backs</span>
+            ));
+<span class="fc" id="L473">        }</span>
+<span class="fc" id="L474">        return views;</span>
+    }
+
+    private void registerPlayersInScoreService(IScoreService scoreService, List&lt;Player&gt; players) {
+<span class="fc bfc" id="L478" title="All 2 branches covered.">        for (Player player : players) {</span>
+<span class="fc" id="L479">            scoreService.registerPlayer(player.getPlayerId());</span>
+<span class="fc" id="L480">        }</span>
+<span class="fc" id="L481">    }</span>
+
+    private RoomRuntime requireRuntime(String roomCode) {
+<span class="fc" id="L484">        RoomRuntime runtime = activeRooms.get(roomCode);</span>
+<span class="pc bpc" id="L485" title="1 of 2 branches missed.">        if (runtime == null) {</span>
+<span class="nc" id="L486">            throw new IllegalStateException(&quot;La partida en la sala &quot; + roomCode + &quot; aún no ha iniciado&quot;);</span>
+        }
+<span class="fc" id="L488">        return runtime;</span>
+    }
+
+    private void verifyTurnAndPhase(RoomRuntime runtime, String playerId, TurnPhase expectedPhase) {
+<span class="pc bpc" id="L492" title="1 of 2 branches missed.">        if (runtime.getTurnPhase() == TurnPhase.FINISHED) {</span>
+<span class="nc" id="L493">            throw new IllegalStateException(&quot;La partida ya ha finalizado&quot;);</span>
+        }
+<span class="fc bfc" id="L495" title="All 2 branches covered.">        if (!Objects.equals(runtime.getCurrentTurnPlayerId(), playerId)) {</span>
+<span class="fc" id="L496">            throw new IllegalStateException(&quot;No es el turno del jugador &quot; + playerId);</span>
+        }
+<span class="fc bfc" id="L498" title="All 2 branches covered.">        if (runtime.getTurnPhase() != expectedPhase) {</span>
+<span class="fc" id="L499">            throw new IllegalStateException(</span>
+<span class="fc" id="L500">                    &quot;Acción no permitida en fase &quot; + runtime.getTurnPhase() + &quot; (se esperaba &quot; + expectedPhase + &quot;)&quot;);</span>
+        }
+<span class="fc" id="L502">    }</span>
+
+    private void verifyPlayerTurnForClose(RoomSession room, RoomRuntime runtime, String playerId) {
+<span class="pc bpc" id="L505" title="2 of 4 branches missed.">        if (room.status() != MatchStatus.EN_CURSO || runtime.getTurnPhase() == TurnPhase.FINISHED) {</span>
+<span class="nc" id="L506">            throw new IllegalStateException(&quot;La partida no está en curso&quot;);</span>
+        }
+<span class="pc bpc" id="L508" title="1 of 2 branches missed.">        if (!Objects.equals(runtime.getCurrentTurnPlayerId(), playerId)) {</span>
+<span class="nc" id="L509">            throw new IllegalStateException(&quot;Solo el jugador en turno puede declarar cierre&quot;);</span>
+        }
+<span class="fc" id="L511">    }</span>
+
+    private void verifyHost(RoomSession room, String requesterPlayerId) {
+<span class="fc" id="L514">        boolean isHost = room.players().stream()</span>
+<span class="fc bfc" id="L515" title="All 4 branches covered.">                .anyMatch(p -&gt; p.getPlayerId().equals(requesterPlayerId) &amp;&amp; p.isHost());</span>
+<span class="fc bfc" id="L516" title="All 2 branches covered.">        if (!isHost) {</span>
+<span class="fc" id="L517">            throw new IllegalStateException(&quot;Solo el anfitrión puede iniciar la partida&quot;);</span>
+        }
+<span class="fc" id="L519">    }</span>
+
+    private void verifyMember(RoomSession room, String playerId) {
+<span class="fc" id="L522">        boolean isMember = room.players().stream().anyMatch(p -&gt; p.getPlayerId().equals(playerId));</span>
+<span class="pc bpc" id="L523" title="1 of 2 branches missed.">        if (!isMember) {</span>
+<span class="nc" id="L524">            throw new IllegalArgumentException(&quot;El jugador &quot; + playerId + &quot; no pertenece a la sala &quot; + room.roomCode());</span>
+        }
+<span class="fc" id="L526">    }</span>
+
+    private static String normalizeCode(String roomCode) {
+<span class="fc" id="L529">        Objects.requireNonNull(roomCode, &quot;El código de sala no puede ser nulo&quot;);</span>
+<span class="fc" id="L530">        return roomCode.trim().toUpperCase(Locale.ROOT);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>
