@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<checkstyle version="10.12.7">
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\apuntado\ApuntadoRulesStrategy.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\AbstractPatternCloseEvaluator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\ClassicRulesStrategy.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\FourJokersEvaluator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\FourSixEvaluator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\FourThreeThreeEvaluator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\FullStraightEvaluator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\IClassicCloseEvaluator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\classic\SevenThreeEvaluator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\CloseEvaluation.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\HandPartition.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\HandPartitioner.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\IGameRulesStrategy.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\IRuleEngine.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\Meld.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\MeldType.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\MeldValidator.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\rules\engine\RuleEngine.java">
+</file>
+<file name="C:\Users\matem\OneDrive\Desktop\UNAL-26-2\ARQ SOFTWARE\proyecto#3\codigo-1\src\main\java\app\scoring\calculator\PenaltyCalculator.java">
+</file>
+</checkstyle>
